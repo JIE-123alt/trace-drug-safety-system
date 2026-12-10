@@ -34,8 +34,9 @@ def _known_effects(args, paths):
 
 def _score_cols(frame: pd.DataFrame) -> dict[str, str]:
     cols = {m: c for m, (c, _) in disproportionality.SCORE_COLUMNS.items()}
-    if "learned" in frame:
-        cols["learned"] = "learned"
+    for name in ("learned", "learned_reports_only", "learned_history_only"):
+        if name in frame:
+            cols[name] = name
     return cols
 
 
@@ -124,16 +125,27 @@ def cmd_learned(args, paths):
         raise SystemExit(str(e))
     frame = evaluate.build_eval_frame(scored, ref, cutoff, args.horizon)
     cand, audit = frame.candidates, dict(frame.audit)
-    cand["learned"], model = learned.train_and_score(train, t0, cand, cutoff, ref, args.l2)
+    variants = learned.VARIANTS if args.ablations else {"learned": learned.FEATURES}
+    scores, models = learned.train_and_score(train, t0, cand, cutoff, ref, args.l2, variants)
+    for name, sc in scores.items():
+        cand[name] = sc
+    model = models["learned"]
     table = evaluate.compare_methods(cand, _score_cols(cand))
-    coverage = _coverage_table(cand)
-    calib = evaluate.calibration(cand["learned"].to_numpy(), cand["label"].to_numpy())
+    # Coverage split by whether the harm's term was already on some EU label
+    # by the cutoff: "new kind of term" harms are the discoveries that matter.
+    from .anatomy import labelled_events
+    known_term = cand["event"].isin(labelled_events(ref, cutoff))
+    coverage = pd.concat([_coverage_table(cand.assign(label=cand["label"] * m)).assign(positives_scope=name)
+                          for name, m in [("all", 1), ("term already on some label", known_term.astype(int)),
+                                          ("new kind of term", (~known_term).astype(int))]
+                          if (cand["label"] * m).sum() > 0], ignore_index=True)
+    calib = {n: evaluate.calibration(cand[n].to_numpy(), cand["label"].to_numpy()) for n in scores}
     out.mkdir(parents=True, exist_ok=True)
     cand.to_parquet(out / "scored_candidates.parquet", index=False)
     keys.to_parquet(out / "drug_keys.parquet", index=False)
     table.to_csv(out / "metrics.csv", index=False)
     coverage.to_csv(out / "shortlist_coverage.csv", index=False)
-    (out / "model.json").write_text(json.dumps(model.as_dict(), indent=2))
+    (out / "model.json").write_text(json.dumps({n: m.as_dict() for n, m in models.items()}, indent=2))
     (out / "audit.json").write_text(json.dumps({
         "cutoff": str(cutoff.date()), "level": "pt", "horizon_years": args.horizon, "split": args.split,
         "train": train_audit, "learned_calibration": calib,
@@ -338,7 +350,8 @@ def cmd_prac_parse(args, paths):
     print(f"{len(parsed)} Section 1 items parsed; saved to {dest}")
 
 
-def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, level):
+def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, level,
+                    shortlist_score: str = "eb05"):
     from . import agent as ag
     results = [json.loads(l) for l in (run_dir / "results.jsonl").read_text().splitlines() if l.strip()]
     a = ag.assessments_frame(results)
@@ -372,8 +385,9 @@ def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, l
                 run_dir / f"target_ranks_{mode}.csv", index=False)
         report["targets_reviewed"] = int(reviewed["label"].sum())
         report["targets_in_test_set"] = int(cand["label"].sum())
-    rows.append({"method": "eb05_same_shortlist", "not_returned": 0,
-                 **evaluate.ranking_metrics(reviewed["label"].to_numpy(), reviewed["eb05"].to_numpy())})
+    for col in dict.fromkeys(["eb05", shortlist_score]):
+        rows.append({"method": f"{col}_same_shortlist", "not_returned": 0,
+                     **evaluate.ranking_metrics(reviewed["label"].to_numpy(), reviewed[col].to_numpy())})
     table = pd.DataFrame(rows)
     table.to_csv(run_dir / "metrics.csv", index=False)
     (run_dir / "report.json").write_text(json.dumps(report, indent=2, default=str))
@@ -398,7 +412,9 @@ def cmd_agent(args, paths):
     else:
         raise SystemExit("Give --cutoff (EU test set) or --base (for example a postcutoff_... folder)")
     cand = pd.read_parquet(base / "scored_candidates.parquet")
-    lists = ag.shortlist(cand, per_drug=args.per_drug)
+    if args.shortlist_score not in cand:
+        raise SystemExit(f"{base.name} has no '{args.shortlist_score}' column; for 'learned' use a learned_... folder")
+    lists = ag.shortlist(cand, per_drug=args.per_drug, score_col=args.shortlist_score)
     drugs = sorted(lists)[: args.max_drugs] if args.max_drugs else sorted(lists)
     n_events = sum(len(lists[d]) for d in drugs)
     modes = ["no_data", "full"] if args.mode == "both" else [args.mode]
@@ -421,7 +437,8 @@ def cmd_agent(args, paths):
         pubmed = PubMedSearch(paths.processed / "pubmed_cache")
         literature = lambda d, e: pubmed.search(d, e, str(cutoff.date()))
     backend = ag.EvidenceBackend(cand, label, lookup, literature)
-    run_dir = base / f"agent_{args.model}_{args.effort}{'_lit' if args.literature else ''}"
+    run_dir = base / (f"agent_{args.model}_{args.effort}{'_lit' if args.literature else ''}"
+                      + ("" if args.shortlist_score == "eb05" else f"_sl-{args.shortlist_score}"))
     run_dir.mkdir(exist_ok=True)
     done = set()
     if (run_dir / "results.jsonl").exists():
@@ -437,7 +454,7 @@ def cmd_agent(args, paths):
             with open(run_dir / "results.jsonl", "a") as fh:
                 fh.write(json.dumps(res) + "\n")
             print(mode, d, res["error"] or f"{len(res['assessments'])} assessed", res["usage"])
-    _evaluate_agent(paths, run_dir, cand, cutoff, args.horizon, args.level)
+    _evaluate_agent(paths, run_dir, cand, cutoff, args.horizon, args.level, args.shortlist_score)
 
 
 def main(argv=None):
@@ -485,6 +502,8 @@ def main(argv=None):
                     help="test = the one final look; refuses to overwrite an earlier test run")
     lr.add_argument("--horizon", type=float, default=2.0)
     lr.add_argument("--l2", type=float, default=1.0)
+    lr.add_argument("--ablations", action="store_true",
+                    help="also fit report-only and label-history-only variants (the latter sees no report counts)")
     lr.add_argument("--aliases", default=None)
     an = sub.add_parser("anatomy", help="what fills each drug's shortlist; coverage if only ever-labelled terms count")
     an.add_argument("--base", required=True, help="folder under data/processed with scored_candidates.parquet")
@@ -505,6 +524,8 @@ def main(argv=None):
     g.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
     g.add_argument("--mode", default="both", choices=["both", "full", "no_data"])
     g.add_argument("--per-drug", type=int, default=20, help="events per drug on the shortlist")
+    g.add_argument("--shortlist-score", default="eb05",
+                   help="column that picks each drug's shortlist: eb05, or learned for a learned_... folder")
     g.add_argument("--max-drugs", type=int, default=5, help="0 for all; start small, every drug costs money")
     g.add_argument("--literature", action="store_true", help="give the agent PubMed search capped at the cutoff")
     g.add_argument("--dry-run", action="store_true")

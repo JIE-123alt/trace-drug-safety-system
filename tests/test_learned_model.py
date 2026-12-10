@@ -61,10 +61,33 @@ def test_learned_command(tiny_aems, monkeypatch):
     assert "learned" in set(pd.read_csv(out / "shortlist_coverage.csv")["method"])
     audit = json.loads((out / "audit.json").read_text())
     assert audit["split"] == "validation" and audit["train"]["positives"] == 1  # atorvastatin-nausea
-    assert set(json.loads((out / "model.json").read_text())["coef_per_sd"]) == set(learned.FEATURES)
+    assert set(json.loads((out / "model.json").read_text())["learned"]["coef_per_sd"]) == set(learned.FEATURES)
     cand = pd.read_parquet(out / "scored_candidates.parquet")
     assert cand["learned"].between(0, 1).all()
-    cli.main(args)  # validation can be rerun
+    cli.main(args + ["--ablations"])  # validation can be rerun
+    models = json.loads((out / "model.json").read_text())
+    assert set(models) == set(learned.VARIANTS)
+    assert set(models["learned_history_only"]["coef_per_sd"]) == set(learned.HISTORY_FEATURES)
+    cov = pd.read_csv(out / "shortlist_coverage.csv")
+    assert {"learned_history_only", "learned_reports_only"} <= set(cov["method"])
+    assert "all" in set(cov["positives_scope"])
+    cand = pd.read_parquet(out / "scored_candidates.parquet")
+    assert cand["learned_history_only"].between(0, 1).all()
+    with pytest.raises(SystemExit):  # the agent needs the column it shortlists by
+        cli.main(["agent", "--base", out.name, "--shortlist-score", "no_such_score", "--dry-run"])
+    cli.main(["agent", "--base", out.name, "--shortlist-score", "learned", "--dry-run"])
     cli.main(args + ["--split", "test"])
     with pytest.raises(SystemExit):  # a held-out set is scored once
         cli.main(args + ["--split", "test"])
+
+
+def test_history_only_variant_ignores_report_counts():
+    rng = np.random.default_rng(1)
+    X = pd.DataFrame(rng.normal(size=(2000, len(learned.FEATURES))), columns=list(learned.FEATURES))
+    y = (rng.random(2000) < 0.1).astype(int)
+    model = learned.fit(X[list(learned.HISTORY_FEATURES)], y)
+    shaken = X.copy()
+    shaken[list(learned.REPORT_FEATURES)] *= 100
+    assert np.array_equal(model.predict(X), model.predict(shaken))
+    assert set(learned.REPORT_FEATURES).isdisjoint(learned.HISTORY_FEATURES)
+    assert set(learned.REPORT_FEATURES) | set(learned.HISTORY_FEATURES) == set(learned.FEATURES)

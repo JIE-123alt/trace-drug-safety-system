@@ -34,6 +34,13 @@ FEATURES = (
     "hlt_on_drug_label", "log_soc_on_drug_label", "log_drug_label_size", "log_drug_years",
 )
 DRUG_LEVEL = ("hlt_on_drug_label", "log_soc_on_drug_label", "log_drug_label_size", "log_drug_years")
+REPORT_FEATURES = FEATURES[:6]
+HISTORY_FEATURES = FEATURES[6:]
+# Ablations: which kind of information carries the ranking? "history_only"
+# never sees a report count, so it plays the same role as the agent's
+# no-data arm: what you get from knowing which terms tend to be labelled.
+VARIANTS = {"learned": FEATURES, "learned_reports_only": REPORT_FEATURES,
+            "learned_history_only": HISTORY_FEATURES}
 
 
 def _on_label_date(ref: pd.DataFrame) -> pd.Series:
@@ -162,7 +169,17 @@ def train_frame(scored: pd.DataFrame, reference: pd.DataFrame, train_cutoff: pd.
 
 
 def train_and_score(train: pd.DataFrame, train_cutoff, frame: pd.DataFrame, cutoff,
-                    reference: pd.DataFrame, l2: float = 1.0) -> tuple[np.ndarray, LogisticRanker]:
-    """Fit on the training rows, then score `frame` (candidates at `cutoff`)."""
-    model = fit(features(train, reference, train_cutoff), train["label"].to_numpy(), l2)
-    return model.predict(features(frame, reference, cutoff)), model
+                    reference: pd.DataFrame, l2: float = 1.0,
+                    variants: dict[str, tuple[str, ...]] | None = None
+                    ) -> tuple[dict[str, np.ndarray], dict[str, LogisticRanker]]:
+    """Fit each variant (name -> feature subset) on the training rows, then
+    score `frame` (candidates at `cutoff`). Features are built once."""
+    variants = variants or {"learned": FEATURES}
+    x_train = features(train, reference, train_cutoff)
+    x_frame = features(frame, reference, cutoff)
+    y = train["label"].to_numpy()
+    scores, models = {}, {}
+    for name, cols in variants.items():
+        models[name] = fit(x_train[list(cols)], y, l2)
+        scores[name] = models[name].predict(x_frame)
+    return scores, models

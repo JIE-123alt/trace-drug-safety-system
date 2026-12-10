@@ -26,7 +26,7 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 
-Run `python -m pytest` to check everything (78 tests, no data or API key needed).
+Run `python -m pytest` to check everything (79 tests, no data or API key needed).
 
 ## How the evaluation works
 
@@ -101,7 +101,12 @@ python -m trace_pv.cli anatomy --base baselines_2020-12-31_pt_h2
 #     history, trained at an earlier cutoff (outcomes must end by the scored cutoff).
 #     Develop on the validation split only; the test splits are scored once, at the end,
 #     after sign-off (ml_pipeline/PIPELINE.md records the splits and sign-offs).
-python -m trace_pv.cli learned --train-cutoff 2018-12-31 --cutoff 2020-12-31            # validation
+python -m trace_pv.cli learned --train-cutoff 2018-12-31 --cutoff 2020-12-31 --ablations   # validation
+#    --ablations adds a report-only model and a label-history-only model (no report counts at all,
+#    the learned counterpart of the agent's no-data arm); coverage is also split by whether the
+#    harm's term was already on some EU label ("new kind of term" harms are the real discoveries).
+#    Then the agent can review the learned shortlist instead of the EB05 one:
+#    python -m trace_pv.cli agent --base learned_validation_2018-12-31_2020-12-31_pt_h2 --shortlist-score learned --max-drugs 5
 # python -m trace_pv.cli learned --train-cutoff 2020-12-31 --cutoff 2022-12-31 --split test   # once, later
 
 # 8. Add a newer PRAC meeting: download its "PRAC recommendations on signals" PDF from

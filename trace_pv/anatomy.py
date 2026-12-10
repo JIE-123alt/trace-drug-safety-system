@@ -130,3 +130,38 @@ def non_reaction_terms(events: pd.Series, path: Path | None = None) -> pd.Series
             cat[hit] = category
     lookup = dict(zip(uniq, cat))
     return events.astype(str).str.lower().str.strip().map(lookup)
+
+
+# Words that describe the course of a disease rather than a different disease:
+# "acute lymphocytic leukaemia recurrent" is the treated leukaemia coming back.
+COURSE_WORDS = frozenset({"recurrent", "recurrence", "relapsed", "relapse", "refractory", "aggravated",
+                          "exacerbation", "flare", "worsening", "progression", "metastatic", "remission",
+                          "in", "stage", "i", "ii", "iii", "iv"})
+
+
+def _course_core(term: str) -> str:
+    return " ".join(w for w in str(term).lower().split() if w not in COURSE_WORDS)
+
+
+def indication_terms(cand: pd.DataFrame, indications: pd.DataFrame) -> pd.Series:
+    """For each candidate (drug_key, event), the drug's own reported
+    indication that the event term names, or NaN.
+
+    A match is the same term once disease-course words are set aside on both
+    sides (COURSE_WORDS), so "b-cell type acute leukaemia" and "acute
+    lymphocytic leukaemia recurrent" match a leukaemia CAR-T, but "pulmonary
+    hypertension" does not match an antihypertensive and "pain in extremity"
+    does not match an analgesic. Such pairs are confounded by indication: the
+    patients were treated because they had the disease. `indications` comes
+    from counts.drug_indications (reports up to the same cutoff)."""
+    out = pd.Series(np.nan, index=cand.index, dtype=object)
+    if indications.empty or cand.empty:
+        return out
+    ind = indications.assign(core=indications["indication"].map(_course_core))
+    ind = ind[ind["core"] != ""].drop_duplicates(["drug_key", "core"])  # keeps the most-reported indication
+    events = pd.unique(cand["event"].astype(str))
+    core = cand["event"].astype(str).map(dict(zip(events, map(_course_core, events))))
+    hit = (pd.DataFrame({"drug_key": cand["drug_key"].to_numpy(), "core": core.to_numpy()})
+           .merge(ind[["drug_key", "core", "indication"]], on=["drug_key", "core"], how="left"))
+    out[:] = hit["indication"].to_numpy()
+    return out

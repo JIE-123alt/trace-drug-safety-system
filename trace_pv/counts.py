@@ -242,3 +242,59 @@ def report_counts_panel(interim_dir: Path, cutoffs: list[str], drug_keys: pd.Dat
             ORDER BY did.drug_key, eid.event
         """).df()
         yield cut, out
+
+
+UNKNOWN_INDICATIONS = ("product used for unknown indication", "drug use for unknown indication",
+                       "unknown indication")
+
+
+def drug_indications(interim_dir: Path, cutoff: str, drug_keys: pd.DataFrame,
+                     target_drugs: set[str] | None = None,
+                     roles: tuple[str, ...] = ("PS", "SS"),
+                     min_cases: int = 3, min_share: float = 0.01,
+                     con: duckdb.DuckDBPyConnection | None = None) -> pd.DataFrame:
+    """What each drug was given for, from the reports' own INDI table.
+
+    One row per (drug_key, indication) with the number of cases (latest
+    version on or before the cutoff, same roles as report_counts) that give
+    that indication for that drug, and its share of the drug's cases with any
+    stated indication. Rows below min_cases or min_share are dropped so one
+    odd report does not mark a reaction as an indication. Unknown-indication
+    terms are left out. Returns an empty frame when INDI was not ingested
+    (run `ingest --tables indi`)."""
+    cols = ["drug_key", "indication", "cases", "share"]
+    indi = interim_dir / "indi"
+    if not (indi.exists() and any(indi.glob("*.parquet"))):
+        return pd.DataFrame(columns=cols)
+    con = con or duckdb.connect()
+    con.register("drug_keys", drug_keys[["drugname", "prod_ai", "drug_key"]])
+    roles_sql = ", ".join(f"'{r}'" for r in roles)
+    unknown_sql = ", ".join(f"'{u}'" for u in UNKNOWN_INDICATIONS)
+    drug_glob = (interim_dir / "drug" / "*.parquet").as_posix()
+    indi_glob = (indi / "*.parquet").as_posix()
+    target_filter = ""
+    if target_drugs is not None:
+        con.register("ind_targets", pd.DataFrame({"drug_key": sorted(target_drugs)}))
+        target_filter = "AND k.drug_key IN (SELECT drug_key FROM ind_targets)"
+    out = con.sql(f"""
+        WITH cases AS (SELECT primaryid FROM ({latest_versions_sql(interim_dir, cutoff)})),
+        di AS (
+            SELECT DISTINCT d.primaryid, k.drug_key, lower(trim(i.indi_pt)) AS indication
+            FROM read_parquet('{drug_glob}') d
+            JOIN cases USING (primaryid)
+            JOIN drug_keys k ON k.drugname IS NOT DISTINCT FROM d.drugname
+                            AND k.prod_ai IS NOT DISTINCT FROM d.prod_ai
+            JOIN read_parquet('{indi_glob}') i
+              ON i.primaryid = d.primaryid AND trim(i.indi_drug_seq) = trim(d.drug_seq)
+            WHERE upper(d.role_cod) IN ({roles_sql}) AND k.drug_key <> ''
+              AND trim(i.indi_pt) <> '' AND lower(trim(i.indi_pt)) NOT IN ({unknown_sql})
+              {target_filter}
+        ),
+        per AS (SELECT drug_key, indication, count(DISTINCT primaryid) AS cases FROM di GROUP BY ALL),
+        tot AS (SELECT drug_key, count(DISTINCT primaryid) AS n FROM di GROUP BY drug_key)
+        SELECT per.drug_key, per.indication, per.cases, per.cases / tot.n AS share
+        FROM per JOIN tot USING (drug_key)
+        WHERE per.cases >= {int(min_cases)} AND per.cases / tot.n >= {float(min_share)}
+        ORDER BY per.drug_key, per.cases DESC, per.indication
+    """).df()
+    return out[cols]

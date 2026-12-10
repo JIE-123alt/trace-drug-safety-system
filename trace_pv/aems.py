@@ -43,14 +43,19 @@ KEEP = {
     ],
     "drug": ["primaryid", "caseid", "drug_seq", "role_cod", "drugname", "prod_ai", "route"],
     "reac": ["primaryid", "caseid", "pt"],
+    "indi": ["primaryid", "caseid", "indi_drug_seq", "indi_pt"],
     "deleted": ["caseid"],
 }
+# Tables a quarter may lack: deleted-case lists only exist in recent quarters,
+# and INDI (reported indications) is used only for the indication check.
+OPTIONAL = {"deleted", "indi"}
 
 _MEMBER_PATTERNS = {
     # FDA re-issued some tables with a suffix (2018Q1 ships DEMO18Q1_new.txt).
     "demo": re.compile(r"^DEMO\d{2}Q\d(_new)?\.TXT$", re.I),
     "drug": re.compile(r"^DRUG\d{2}Q\d(_new)?\.TXT$", re.I),
     "reac": re.compile(r"^REAC\d{2}Q\d(_new)?\.TXT$", re.I),
+    "indi": re.compile(r"^INDI\d{2}Q\d(_new)?\.TXT$", re.I),
     "deleted": re.compile(r"^DELE.*\.TXT$", re.I),
 }
 
@@ -153,19 +158,23 @@ def _read_table(raw: bytes, kind: str) -> tuple[pd.DataFrame, int]:
     return df, max(n_lines - len(df), 0)
 
 
-def ingest_quarter(zip_path: Path, qtr: Quarter, interim_dir: Path) -> dict[str, int]:
-    """Convert one quarter's zip into parquet files. Returns row counts and the
-    number of skipped malformed lines per table, for the data-audit log."""
+def ingest_quarter(zip_path: Path, qtr: Quarter, interim_dir: Path,
+                   kinds: tuple[str, ...] | None = None) -> dict[str, int]:
+    """Convert one quarter's zip into parquet files (only `kinds` if given).
+    Returns row counts and the number of skipped malformed lines per table,
+    for the data-audit log."""
     stats: dict[str, int] = {}
     with zipfile.ZipFile(zip_path) as zf:
         members = {name.rsplit("/", 1)[-1]: name for name in zf.namelist()}
         for kind, pat in _MEMBER_PATTERNS.items():
+            if kinds is not None and kind not in kinds:
+                continue
             hits = [full for base, full in members.items() if pat.match(base)]
             reissued = [h for h in hits if "_new" in h.rsplit("/", 1)[-1].lower()]
             if kind != "deleted" and reissued:
                 hits = reissued  # the corrected re-issue replaces the original table
             if not hits:
-                if kind != "deleted":  # deleted file only exists in recent quarters
+                if kind not in OPTIONAL:
                     raise FileNotFoundError(f"{zip_path.name}: no {kind.upper()} table")
                 continue
             frames, skipped = [], 0

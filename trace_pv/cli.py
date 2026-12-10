@@ -133,11 +133,22 @@ def cmd_learned(args, paths):
     table = evaluate.compare_methods(cand, _score_cols(cand))
     # Coverage split by whether the harm's term was already on some EU label
     # by the cutoff: "new kind of term" harms are the discoveries that matter.
-    from .anatomy import labelled_events, list_coverage, non_reaction_terms
+    from .anatomy import indication_terms, labelled_events, list_coverage, non_reaction_terms
+    from .counts import drug_indications
     known_term = cand["event"].isin(labelled_events(ref, cutoff))
     cand["new_kind_term"] = ~known_term
     cand["non_reaction"] = non_reaction_terms(cand["event"])
     audit["positives_on_non_reaction_terms"] = int(cand.loc[cand["label"] == 1, "non_reaction"].notna().sum())
+    # The drug's own reported indications up to the cutoff (empty until
+    # `ingest --tables indi` has run): an event that names the treated
+    # disease is confounded by indication, not a new harm.
+    indications = drug_indications(paths.interim, cutoff.strftime("%Y%m%d"), keys, vocab, con=con)
+    cand["indication_term"] = indication_terms(cand, indications)
+    pos_ind = cand[(cand["label"] == 1) & cand["indication_term"].notna()]
+    audit["indications_ingested"] = not indications.empty
+    audit["positives_on_indication_terms"] = int(len(pos_ind))
+    audit["positives_on_indication_terms_list"] = [
+        f"{d} | {e} (indication: {i})" for d, e, i in zip(pos_ind["drug_key"], pos_ind["event"], pos_ind["indication_term"])]
     coverage = pd.concat([_coverage_table(cand.assign(label=cand["label"] * m)).assign(positives_scope=name)
                           for name, m in [("all", 1), ("term already on some label", known_term.astype(int)),
                                           ("new kind of term", (~known_term).astype(int))]
@@ -146,20 +157,23 @@ def cmd_learned(args, paths):
     # Two-lane shortlists: 20 per drug, the last m slots kept for the top
     # EB05 events whose term was on no label yet (agent.shortlist).
     from . import agent as ag
-    reaction = cand[cand["non_reaction"].isna()]
+    pools = {"none": cand, "non-reaction": cand[cand["non_reaction"].isna()]}
+    if not indications.empty:
+        pools["non-reaction + indication"] = cand[cand["non_reaction"].isna() & cand["indication_term"].isna()]
+    plan = [("none", "eb05", [0]), ("none", "learned", [0, 3, 5, 10])]
+    plan += [(r, sc, ms) for r in list(pools)[1:] for sc, ms in [("eb05", [0]), ("learned", [0, 3, 5])]]
     lanes = pd.DataFrame([{"shortlist": f"{sc} top 20" + (f", last {m} = new-kind lane" if m else "")
-                           + (", non-reaction terms removed" if drop else ""),
-                           "score": sc, "new_kind_lane": m, "non_reaction_removed": drop,
-                           **list_coverage(cand, ag.shortlist(reaction if drop else cand, 20, sc, new_kind_lane=m))}
-                          for drop, sc, ms in [(False, "eb05", [0]), (False, "learned", [0, 3, 5, 10]),
-                                               (True, "eb05", [0]), (True, "learned", [0, 3, 5])]
-                          for m in ms])
+                           + (f", {removed} terms removed" if removed != "none" else ""),
+                           "score": sc, "new_kind_lane": m, "removed": removed,
+                           **list_coverage(cand, ag.shortlist(pools[removed], 20, sc, new_kind_lane=m))}
+                          for removed, sc, ms in plan for m in ms])
     out.mkdir(parents=True, exist_ok=True)
     cand.to_parquet(out / "scored_candidates.parquet", index=False)
     keys.to_parquet(out / "drug_keys.parquet", index=False)
     table.to_csv(out / "metrics.csv", index=False)
     coverage.to_csv(out / "shortlist_coverage.csv", index=False)
     lanes.to_csv(out / "two_lane_shortlists.csv", index=False)
+    indications.to_csv(out / "drug_indications.csv", index=False)
     (out / "model.json").write_text(json.dumps({n: m.as_dict() for n, m in models.items()}, indent=2))
     (out / "audit.json").write_text(json.dumps({
         "cutoff": str(cutoff.date()), "level": "pt", "horizon_years": args.horizon, "split": args.split,
@@ -183,17 +197,22 @@ def cmd_download(args, paths):
 
 def cmd_ingest(args, paths):
     log = []
+    kinds = tuple(t.strip().lower() for t in args.tables.split(",")) if args.tables else None
     for z in sorted(paths.raw.glob("faers_ascii_*.zip")):
         q = aems.Quarter.parse(z.stem.split("_")[-1])
-        if (paths.interim / "demo" / f"{q}.parquet").exists() and not args.force:
+        check = kinds or ("demo",)
+        if all((paths.interim / k / f"{q}.parquet").exists() for k in check) and not args.force:
             continue
-        stats = aems.ingest_quarter(z, q, paths.interim)
+        stats = aems.ingest_quarter(z, q, paths.interim, kinds)
         log.append({"quarter": str(q), **stats})
         print(q, stats)
     if log:
         out = paths.processed / "ingest_log.csv"
         prev = pd.read_csv(out) if out.exists() else pd.DataFrame()
-        pd.concat([prev, pd.DataFrame(log)]).drop_duplicates("quarter", keep="last").to_csv(out, index=False)
+        new = pd.DataFrame(log).set_index("quarter")
+        if not prev.empty:
+            new = new.combine_first(prev.astype({"quarter": str}).set_index("quarter"))
+        new.reset_index().to_csv(out, index=False)
 
 
 def cmd_reference(args, paths):
@@ -437,7 +456,15 @@ def cmd_agent(args, paths):
     pool = cand
     if args.drop_non_reaction:
         from .anatomy import non_reaction_terms
-        pool = cand[non_reaction_terms(cand["event"]).isna()]
+        pool = pool[non_reaction_terms(pool["event"]).isna()]
+    if args.drop_indication_terms:
+        from .anatomy import indication_terms
+        from .counts import drug_indications
+        ind = drug_indications(paths.interim, cutoff.strftime("%Y%m%d"), pd.read_parquet(base / "drug_keys.parquet"),
+                               set(pool["drug_key"]))
+        if ind.empty:
+            raise SystemExit("No reported indications found: run `ingest --tables indi` first")
+        pool = pool[indication_terms(pool, ind).isna()]
     lists = ag.shortlist(pool, per_drug=args.per_drug, score_col=args.shortlist_score,
                          new_kind_lane=args.new_kind_lane)
     drugs = sorted(lists)[: args.max_drugs] if args.max_drugs else sorted(lists)
@@ -465,7 +492,8 @@ def cmd_agent(args, paths):
     run_dir = base / (f"agent_{args.model}_{args.effort}{'_lit' if args.literature else ''}"
                       + ("" if args.shortlist_score == "eb05" else f"_sl-{args.shortlist_score}")
                       + (f"_lane{args.new_kind_lane}" if args.new_kind_lane else "")
-                      + ("_reactions-only" if args.drop_non_reaction else ""))
+                      + ("_reactions-only" if args.drop_non_reaction else "")
+                      + ("_no-indication" if args.drop_indication_terms else ""))
     run_dir.mkdir(exist_ok=True)
     done = set()
     if (run_dir / "results.jsonl").exists():
@@ -492,6 +520,8 @@ def main(argv=None):
     d.add_argument("--end", required=True)
     i = sub.add_parser("ingest", help="convert downloaded zips to parquet")
     i.add_argument("--force", action="store_true")
+    i.add_argument("--tables", default=None,
+                   help="only these tables, e.g. indi to add reported indications to quarters already ingested")
     r = sub.add_parser("reference", help="load the EU time-indexed label dataset")
     r.add_argument("--eu", required=True, help="Processed_database.xlsx from the UnionRegister repo")
     b = sub.add_parser("baselines", help="score PRR/ROR/BCPNN/EBGM at a cutoff and evaluate")
@@ -557,6 +587,8 @@ def main(argv=None):
                    help="keep this many of each drug's slots for the top EB05 events whose term was on no EU label yet")
     g.add_argument("--drop-non-reaction", action="store_true",
                    help="leave terms in data/reference/non_reaction_terms.csv (off label use, dose omission, ...) off the shortlist")
+    g.add_argument("--drop-indication-terms", action="store_true",
+                   help="leave events that name the drug's own reported indication off the shortlist (needs ingest --tables indi)")
     g.add_argument("--max-drugs", type=int, default=5, help="0 for all; start small, every drug costs money")
     g.add_argument("--literature", action="store_true", help="give the agent PubMed search capped at the cutoff")
     g.add_argument("--dry-run", action="store_true")

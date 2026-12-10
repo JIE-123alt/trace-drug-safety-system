@@ -26,7 +26,7 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 
-Run `python -m pytest` to check everything (81 tests, no data or API key needed).
+Run `python -m pytest` to check everything (86 tests, no data or API key needed).
 
 ## How the evaluation works
 
@@ -113,6 +113,12 @@ python -m trace_pv.cli learned --train-cutoff 2018-12-31 --cutoff 2020-12-31 --a
 #    --drop-non-reaction leaves off terms that describe use, errors, lack of effect, exposure,
 #    outcome or disease course rather than a reaction (data/reference/non_reaction_terms.csv,
 #    text patterns with a reason each, since MedDRA's own groupings need a licence).
+#    --drop-indication-terms also leaves off events that name the drug's own reported
+#    indication, or its course (relapse, refractory, progression): those patients were
+#    treated because they had the disease. It needs the reports' INDI table, which the
+#    first ingest skipped:  python -m trace_pv.cli ingest --tables indi
+#    The learned run then adds "non-reaction + indication" rows to two_lane_shortlists.csv,
+#    lists the positives the check would drop (audit.json), and saves drug_indications.csv.
 # python -m trace_pv.cli learned --train-cutoff 2020-12-31 --cutoff 2022-12-31 --split test   # once, later
 
 # 8. Add a newer PRAC meeting: download its "PRAC recommendations on signals" PDF from
@@ -141,4 +147,5 @@ The agent defaults to `claude-opus-5-5` at medium effort. Every drug is several 
 * EBGM prior: only pairs with at least one report are in the table, so the prior is fitted to zero-truncated counts (DuMouchel 1999). On real AEMS data that likelihood can peak on a boundary, where one gamma component collapses into a log-series shape that soaks up the excess of single-report pairs. The fit is run from three starts (one near that boundary) on squashed data (DuMouchel et al. 2001), then the best two are polished on a finer squash, because coarse squashing alone picked the wrong optimum in testing. When the result is on the boundary, `audit.json` records it, a second fit kept away from the boundary, and the Spearman correlation of the two EB05 rankings, so you can show whether the choice matters.
 * Rolling runs before 2018Q1 have no reports in this setup, so early cutoffs see less history than a real reviewer would have had. This affects every method equally; download earlier quarters to reduce it.
 * Non-reaction terms: the list in `data/reference/non_reaction_terms.csv` approximates MedDRA's product-issue, medication-error and lack-of-effect concepts with text patterns. It was written after seeing which terms crowd the validation shortlists, so judge its effect on the test splits, not on validation. Overdoses are deliberately kept.
+* Indication check: indications come from the reports themselves (INDI, suspect drugs only, at least 3 cases and 1% of the drug's cases with a stated indication, up to the cutoff). A match is the same term once disease-course words are set aside, so a real harm that shares its name with an indication (for example psoriasis with a TNF inhibitor licensed for psoriasis) is dropped too; audit.json lists every positive the check removes. Like the non-reaction list it was designed on validation, so judge it on the test splits.
 * Literature search uses the date PubMed indexed each article. A paper indexed before the cutoff can still have been revised later; PubMed keeps no history of abstract changes.

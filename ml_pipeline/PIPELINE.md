@@ -28,6 +28,11 @@ counts, PRAC and MADRAC checks, the agent) is not a trained model.
   2026-03-31, model trained at 2023-12-31. Touched once.
 - Limitation: reports start in 2018Q1, so the 2018 training cutoff sees only
   one year of reports.
+- Shortlist choices made on validation (fixed before any test run): the
+  new-kind lane size, the non-reaction term list
+  (data/reference/non_reaction_terms.csv) and the indication check (events
+  naming the drug's own reported indication). Their effect is reported on the
+  test splits as found, without retuning.
 
 Model rationale:
 - traits: about 600k candidate pairs per cutoff, positive rate about 0.14%, strong time structure, features on very different scales, label history explains much of the ranking failure (figure 04).

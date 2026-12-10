@@ -24,3 +24,9 @@ pattern,category,reason
 ^hospitali[sz]ation$,outcome,Outcome of the case rather than a reaction
 ^death$,outcome,Outcome of the case rather than a reaction (specific causes such as sudden death are kept)
 ^(disease|neoplasm|malignant neoplasm) progression$,disease course,Course of the treated disease
+^product( [a-z]+)( [a-z]+)?( [a-z]+)? issue$,product issue,MedDRA product issue (for example product dropper issue or product container issue)
+^device( [a-z]+)? (issue|malfunction|failure|breakage|leakage)$,product issue,Device issue of a pen or injector rather than a reaction to the drug
+\bout of specification\b,product issue,Product quality issue: a test result outside the product specification
+\bintentional product (misuse|use issue)\b,use behaviour,The drug was deliberately used in a way it was not meant to be
+^unevaluable event$,not an event,Report states that the event could not be assessed
+\b(hospice|palliative) care\b,treatment course,Care setting at the end of life rather than a reaction

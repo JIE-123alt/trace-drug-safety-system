@@ -75,13 +75,30 @@ def test_learned_command(tiny_aems, monkeypatch):
     assert cand["learned_history_only"].between(0, 1).all()
     lanes = pd.read_csv(out / "two_lane_shortlists.csv")
     assert set(lanes["new_kind_lane"]) == {0, 3, 5, 10} and "new_kind_term" in cand
-    assert set(lanes["non_reaction_removed"]) == {True, False}
-    assert json.loads((out / "audit.json").read_text())["positives_on_non_reaction_terms"] == 0
+    assert set(lanes["removed"]) == {"none", "non-reaction"}  # no INDI in the fixture: no indication rows
+    audit = json.loads((out / "audit.json").read_text())
+    assert audit["positives_on_non_reaction_terms"] == 0 and audit["indications_ingested"] is False
+    assert "indication_term" in cand
     with pytest.raises(SystemExit):  # the agent needs the column it shortlists by
         cli.main(["agent", "--base", out.name, "--shortlist-score", "no_such_score", "--dry-run"])
     cli.main(["agent", "--base", out.name, "--shortlist-score", "learned", "--dry-run"])
     cli.main(["agent", "--base", out.name, "--shortlist-score", "learned", "--new-kind-lane", "3",
               "--drop-non-reaction", "--dry-run"])
+    with pytest.raises(SystemExit):  # the indication filter needs INDI ingested
+        cli.main(["agent", "--base", out.name, "--drop-indication-terms", "--dry-run"])
+    from trace_pv import counts
+    fake_ind = pd.DataFrame({"drug_key": ["ATORVASTATIN"], "indication": ["erectile dysfunction"],
+                             "cases": [3], "share": [1.0]})
+    monkeypatch.setattr(counts, "drug_indications", lambda *a, **k: fake_ind)
+    cli.main(args)
+    lanes = pd.read_csv(out / "two_lane_shortlists.csv")
+    assert set(lanes["removed"]) == {"none", "non-reaction", "non-reaction + indication"}
+    cand = pd.read_parquet(out / "scored_candidates.parquet").set_index(["drug_key", "event"])
+    assert cand.loc[("ATORVASTATIN", "erectile dysfunction"), "indication_term"] == "erectile dysfunction"
+    assert cand["indication_term"].notna().sum() == 1
+    audit = json.loads((out / "audit.json").read_text())
+    assert audit["positives_on_indication_terms"] == 1 and audit["indications_ingested"] is True
+    cli.main(["agent", "--base", out.name, "--drop-indication-terms", "--dry-run"])
     cli.main(args + ["--split", "test"])
     with pytest.raises(SystemExit):  # a held-out set is scored once
         cli.main(args + ["--split", "test"])

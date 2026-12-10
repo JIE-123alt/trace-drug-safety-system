@@ -1,0 +1,35 @@
+# Safety issues presented at MADRAC meetings in 2024, with meeting dates.
+# Source: NPRA Pharmacovigilance Annual Report 2024, pp. 24-25. Most came from
+# screening other regulators' websites, so they test whether TRACE flags a
+# harm before Malaysia acted on it, not before the world knew. Class entries
+# are split into one row per named drug. event_pt is provisional.
+# Not included: 17-OHPC items (efficacy and registration); the SGLT2 inhibitor-lithium
+# interaction (two drugs, not one); hydroxychloroquine and fluconazole in-utero
+# exposure items. "Fluoroquinolones" is entered as ciprofloxacin and levofloxacin only.
+drug,event_text,event_pt,endorsement_date,conservative_cutoff,source,pt_checked
+cyproterone acetate,Meningioma,Meningioma,2024-03-14,2024-03-13,MADRAC 189,no
+medroxyprogesterone acetate,Meningioma,Meningioma,2024-03-14,2024-03-13,MADRAC 189,no
+chlormadinone acetate,Meningioma,Meningioma,2024-03-14,2024-03-13,MADRAC 189,no
+pseudoephedrine,PRES,Posterior reversible encephalopathy syndrome,2024-03-14,2024-03-13,MADRAC 189,no
+pseudoephedrine,RCVS,Reversible cerebral vasoconstriction syndrome,2024-03-14,2024-03-13,MADRAC 189,no
+levetiracetam,DRESS,Drug reaction with eosinophilia and systemic symptoms,2024-03-14,2024-03-13,MADRAC 189,no
+clobazam,DRESS,Drug reaction with eosinophilia and systemic symptoms,2024-03-14,2024-03-13,MADRAC 189,no
+esomeprazole,Erectile dysfunction,Erectile dysfunction,2024-05-30,2024-05-29,MADRAC 190,no
+mefenamic acid,Generalised bullous fixed drug eruption,Fixed eruption,2024-05-30,2024-05-29,MADRAC 190,no
+olmesartan,Autoimmune hepatitis,Autoimmune hepatitis,2024-05-30,2024-05-29,MADRAC 190,no
+ciprofloxacin,Suicidal thoughts and behaviour,Suicidal ideation,2024-05-30,2024-05-29,MADRAC 190,no
+levofloxacin,Suicidal thoughts and behaviour,Suicidal ideation,2024-05-30,2024-05-29,MADRAC 190,no
+rituximab,Pyoderma gangrenosum,Pyoderma gangrenosum,2024-05-30,2024-05-29,MADRAC 190,no
+obinutuzumab,Pyoderma gangrenosum,Pyoderma gangrenosum,2024-05-30,2024-05-29,MADRAC 190,no
+ofatumumab,Pyoderma gangrenosum,Pyoderma gangrenosum,2024-05-30,2024-05-29,MADRAC 190,no
+ocrelizumab,Pyoderma gangrenosum,Pyoderma gangrenosum,2024-05-30,2024-05-29,MADRAC 190,no
+hydrochlorothiazide,Acute respiratory distress syndrome,Acute respiratory distress syndrome,2024-05-30,2024-05-29,MADRAC 190,no
+azacitidine,Cutaneous vasculitis,Cutaneous vasculitis,2024-05-30,2024-05-29,MADRAC 190,no
+hydroxychloroquine,Sweet's syndrome,Acute febrile neutrophilic dermatosis,2024-05-30,2024-05-29,MADRAC 190,no
+semaglutide,Aspiration pneumonia during anaesthesia,Pneumonia aspiration,2024-08-29,2024-08-28,MADRAC 191,no
+liraglutide,Aspiration pneumonia during anaesthesia,Pneumonia aspiration,2024-08-29,2024-08-28,MADRAC 191,no
+dulaglutide,Aspiration pneumonia during anaesthesia,Pneumonia aspiration,2024-08-29,2024-08-28,MADRAC 191,no
+tirzepatide,Aspiration pneumonia during anaesthesia,Pneumonia aspiration,2024-08-29,2024-08-28,MADRAC 191,no
+lixisenatide,Aspiration pneumonia during anaesthesia,Pneumonia aspiration,2024-08-29,2024-08-28,MADRAC 191,no
+ethambutol,DRESS,Drug reaction with eosinophilia and systemic symptoms,2024-12-17,2024-12-16,MADRAC 192,no
+azithromycin,Cardiovascular death,Cardiac death,2024-12-17,2024-12-16,MADRAC 192,no

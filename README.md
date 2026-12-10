@@ -13,11 +13,15 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | Event coding at PT level, with an HLT/SOC fallback that needs no MedDRA licence | `trace_pv/events.py` | Tested |
 | Report counts per drug-event pair at any cutoff, and the source case ids behind each pair | `trace_pv/counts.py` | Tested |
 | Baselines: PRR, ROR, BCPNN (IC025), MGPS empirical Bayes (EBGM, EB05) | `trace_pv/disproportionality.py` | Tested against hand-computed values |
-| Answer keys: EU time-indexed SmPC dataset; MADRAC 2024 list (partly filled) | `trace_pv/reference.py`, `data/reference/madrac_2024_signals.csv` | EU set loaded on the real file |
+| Answer keys: EU time-indexed SmPC dataset | `trace_pv/reference.py` | Loaded on the real file |
+| Malaysian answer keys: the 6 named MADRAC 2024 local signals, and 26 drug-event items from the 2024 MADRAC meetings with meeting dates | `data/reference/madrac_2024_*.csv` | Entered from the NPRA 2024 report; MedDRA terms provisional |
+| RQ4 check: each MADRAC item scored on data from before it was endorsed | `trace_pv/madrac.py` | Tested on synthetic quarters |
+| Rolling cutoffs: baselines at every quarter end, first-flag dates, lead time before the label date (RQ1) | `trace_pv/rolling.py` | Tested |
+| PubMed literature tool for the agent, limited to articles indexed by the cutoff, cached on disk | `trace_pv/literature.py` | Tested with a fake PubMed |
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 
-Run `python -m pytest` to check everything (27 tests, no data or API key needed).
+Run `python -m pytest` to check everything (39 tests, no data or API key needed).
 
 ## How the evaluation works
 
@@ -47,9 +51,16 @@ python -m trace_pv.cli ingest
 # 3. Baselines at a cutoff, evaluated against labels added in the next 2 years
 python -m trace_pv.cli baselines --cutoff 2020-12-31 --horizon 2
 
-# 4. Agent pilot: 5 drugs, both the no-data control and the full agent
+# 4. Lead time across many cutoffs (RQ1); needs reports covering the whole span
+python -m trace_pv.cli rolling --start 2016Q4 --end 2022Q4 --horizon 2
+
+# 5. Malaysian signals (RQ4); needs reports up to 2024
+python -m trace_pv.cli madrac --list both
+
+# 6. Agent pilot: 5 drugs, both the no-data control and the full agent
 ant auth login        # or set ANTHROPIC_API_KEY
 python -m trace_pv.cli agent --cutoff 2020-12-31 --horizon 2 --max-drugs 5
+#    add --literature to give it PubMed search (set NCBI_API_KEY for faster searches)
 ```
 
 Each run writes `metrics.csv`, `audit.json` (what was dropped and why) and, for the agent, `report.json` (tokens, refusals, invented citations), reliability tables and full transcripts, under `data/processed/`.
@@ -65,4 +76,5 @@ The agent defaults to `claude-opus-5-5` at medium effort. Every drug is several 
 * The EU dataset's data lock is 15 December 2025 and its latest label date is 5 December 2025. No positive is dated after the model's training cutoff, so the no-data control (RQ3) is the only memorisation check available from this source. A post-cutoff subset needs another source.
 * 4,132 of 110,823 EU rows have no MedDRA term and 30 have an unreadable date; they are dropped and counted in `eu_audit.json`.
 * MedDRA: AEMS and the EU dataset both carry preferred-term text, so PT-level matching needs no licence. HLT/SOC grouping uses the hierarchy recorded in the EU dataset, which keeps one SOC per PT.
-* Literature retrieval is not built yet. The agent sees statistics, case records and the label as of the cutoff.
+* MADRAC: the NPRA 2024 report says 12 local signals were endorsed but names six, with no meeting date for each. They are scored at a conservative cutoff of 31 December 2023. The 26 meeting items have dates but mostly came from other regulators, so they test whether TRACE flags a harm before Malaysia acted, not before anyone knew.
+* Literature search uses the date PubMed indexed each article. A paper indexed before the cutoff can still have been revised later; PubMed keeps no history of abstract changes.

@@ -1,13 +1,16 @@
-# MADRAC-endorsed safety signals, NPRA Pharmacovigilance Annual Report 2024.
-# Six of the 12 were listed in the project notes; the other six still need
-# entering from the report itself. Fill endorsement_date (YYYY-MM-DD) from the
-# MADRAC meeting or NPRA communication for each signal, and check event_pt
-# against the MedDRA preferred term the report uses: the terms below are
-# provisional guesses at the matching PT.
-drug,event_text,event_pt,endorsement_date,source,pt_checked
-spironolactone,acute kidney injury,Acute kidney injury,,NPRA PV Annual Report 2024,no
-dabigatran,acute kidney injury,Acute kidney injury,,NPRA PV Annual Report 2024,no
-atorvastatin,erectile dysfunction,Erectile dysfunction,,NPRA PV Annual Report 2024,no
-ribociclib,increased creatinine,Blood creatinine increased,,NPRA PV Annual Report 2024,no
-paracetamol,fixed drug eruption,Fixed eruption,,NPRA PV Annual Report 2024,no
-amlodipine,gingival enlargement,Gingival hypertrophy,,NPRA PV Annual Report 2024,no
+# Local safety signals endorsed by MADRAC in 2024.
+# Source: NPRA Pharmacovigilance Annual Report 2024, p. 22
+# (https://www.npra.gov.my/easyarticles/images/shared/FV/Annual%20Report/NPRA-PV-Annual-Report-2024.pdf).
+# The report says 12 signals were endorsed but names only these six, and gives
+# no per-signal meeting date. 2024 MADRAC meetings: 189 (14 Mar), 190 (30 May),
+# 191 (29 Aug), 192 (17 Dec). Until NPRA confirms which meeting endorsed each
+# signal, use the conservative cutoff 2023-12-31: data from before any 2024
+# meeting. event_pt is our provisional MedDRA preferred term for the report's
+# wording; check each one (pt_checked) before reporting results.
+drug,event_text,event_pt,endorsement_date,conservative_cutoff,source,pt_checked
+spironolactone,Acute kidney injury,Acute kidney injury,,2023-12-31,NPRA PV Annual Report 2024 p.22,no
+atorvastatin,Erectile dysfunction,Erectile dysfunction,,2023-12-31,NPRA PV Annual Report 2024 p.22,no
+dabigatran,Acute kidney injury,Acute kidney injury,,2023-12-31,NPRA PV Annual Report 2024 p.22,no
+ribociclib,Blood creatinine increased,Blood creatinine increased,,2023-12-31,NPRA PV Annual Report 2024 p.22,no
+paracetamol,Fixed drug eruption,Fixed eruption,,2023-12-31,NPRA PV Annual Report 2024 p.22,no
+amlodipine,Gingival enlargement,Gingival hypertrophy,,2023-12-31,NPRA PV Annual Report 2024 p.22,no

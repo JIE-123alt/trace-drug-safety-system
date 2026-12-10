@@ -95,6 +95,27 @@ def cmd_rolling(args, paths):
     print(summary.to_string(index=False))
 
 
+def cmd_madrac(args, paths):
+    from . import madrac
+    from .counts import build_drug_key_table
+    here = Path(__file__).resolve().parent.parent / "data" / "reference"
+    files = {"signals": ["madrac_2024_signals.csv"], "issues": ["madrac_2024_safety_issues.csv"],
+             "both": ["madrac_2024_signals.csv", "madrac_2024_safety_issues.csv"]}[args.list]
+    items = pd.concat([madrac.load_items(here / f) for f in files], ignore_index=True)
+    con = duckdb.connect()
+    keys = build_drug_key_table(paths.interim, None, load_aliases(args.aliases), con)
+    eu = None
+    if (paths.reference / "eu_pairs.parquet").exists():
+        eu, _ = _load_reference(paths, "pt")
+    out = madrac.check_items(items, paths.interim, keys, eu, con=con)
+    dest = paths.processed / f"madrac_{args.list}.csv"
+    out.to_csv(dest, index=False)
+    cols = [c for c in ["drug", "event", "cutoff", "status", "a", "prr_signal", "ror_signal", "ic_signal",
+                        "eb_signal", "eb05_rank_within_drug", "on_agent_shortlist", "eu_label_status"] if c in out]
+    print(out[cols].to_string(index=False))
+    print(f"Saved to {dest}")
+
+
 def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, level):
     from . import agent as ag
     results = [json.loads(l) for l in (run_dir / "results.jsonl").read_text().splitlines() if l.strip()]
@@ -197,6 +218,9 @@ def main(argv=None):
     rl.add_argument("--horizon", type=float, default=2.0)
     rl.add_argument("--level", default="pt", choices=events.LEVELS)
     rl.add_argument("--aliases", default=None)
+    md = sub.add_parser("madrac", help="RQ4: score MADRAC 2024 items using only data from before each was endorsed")
+    md.add_argument("--list", default="signals", choices=["signals", "issues", "both"])
+    md.add_argument("--aliases", default=None)
     g = sub.add_parser("agent", help="run TRACE (and its no-data control) on the baseline shortlist")
     g.add_argument("--cutoff", required=True)
     g.add_argument("--horizon", type=float, default=2.0)
@@ -211,7 +235,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     paths = default_paths().ensure()
     {"download": cmd_download, "ingest": cmd_ingest, "reference": cmd_reference,
-     "baselines": cmd_baselines, "rolling": cmd_rolling, "agent": cmd_agent}[args.cmd](args, paths)
+     "baselines": cmd_baselines, "rolling": cmd_rolling, "madrac": cmd_madrac, "agent": cmd_agent}[args.cmd](args, paths)
 
 
 if __name__ == "__main__":

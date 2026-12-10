@@ -9,8 +9,8 @@
    the date a signal was first detected; detection usually comes months
    earlier, so lead times measured against it are generous to every method.
 
-2. MADRAC endorsed signals (NPRA Malaysia, Pharmacovigilance Annual Report
-   2024). Small, hand-entered CSV; see data/reference/madrac_2024_signals.csv.
+2. MADRAC 2024 items (NPRA Malaysia, Pharmacovigilance Annual Report 2024):
+   hand-entered CSVs in data/reference/, loaded by madrac.py.
 """
 from __future__ import annotations
 
@@ -91,14 +91,3 @@ def pt_hierarchy(pairs: pd.DataFrame) -> pd.DataFrame:
     authors note this may not be MedDRA's primary SOC)."""
     return (pairs[["pt", "hlt", "hlgt", "soc"]].dropna(subset=["pt"])
             .drop_duplicates("pt").reset_index(drop=True))
-
-
-def load_madrac(path: Path) -> pd.DataFrame:
-    """Load the hand-entered MADRAC list. Rows without an endorsement date are
-    kept but flagged, because RQ4 needs a date to cut the data before it."""
-    df = pd.read_csv(path, dtype=str, comment="#").fillna("")
-    df["drug_key"] = df["drug"].map(clean_name)
-    df["pt"] = df["event_pt"].str.strip().str.lower()
-    df["endorsement_date"] = pd.to_datetime(df["endorsement_date"], errors="coerce")
-    df["usable"] = df["endorsement_date"].notna() & (df["pt"] != "")
-    return df

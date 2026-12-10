@@ -1,0 +1,90 @@
+"""What fills each drug's shortlist?
+
+The agent reviews only the top k events per drug by a baseline score, and on
+real data few confirmed harms make that cut. This module shows what takes the
+slots instead, so the next filter targets the actual cause rather than a guess.
+
+The main split is whether an event term had ever been put on ANY EU label by
+the cutoff. Terms such as "off label use" or "drug ineffective" are reported
+constantly but are not adverse reactions, so no label ever lists them. Using
+only labels dated on or before the cutoff keeps this free of leakage: it is
+what a reviewer could have known on that day.
+"""
+from __future__ import annotations
+
+import pandas as pd
+
+from .known_effects import shortlist_coverage
+
+
+def labelled_events(reference: pd.DataFrame, cutoff: pd.Timestamp) -> set[str]:
+    """Event terms on any EU label dated on or before the cutoff. Rows that
+    were on the label at approval count from the drug's first label date."""
+    ref = reference.rename(columns={"pt": "event"}) if "event" not in reference else reference
+    on_label = ref["date_added"].where(ref["status"] != "baseline", ref["drug_first_label"])
+    on_label = on_label.fillna(ref["drug_first_label"])
+    return set(ref.loc[on_label <= pd.Timestamp(cutoff), "event"].dropna())
+
+
+def _ranked(cand: pd.DataFrame, score_col: str, min_a: int) -> pd.DataFrame:
+    elig = cand[cand["a"] >= min_a].copy()
+    # Same tie rule as shortlist_coverage: ties count against the pair.
+    elig["rank"] = elig[score_col].astype(float).groupby(elig["drug_key"]).rank(ascending=False, method="max")
+    return elig
+
+
+def anatomy(cand: pd.DataFrame, ever: set[str], hierarchy: pd.DataFrame | None = None,
+            score_col: str = "eb05", k: int = 20, min_a: int = 3) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Returns (summary, top_events).
+
+    summary: one row per group (ever-labelled term or not, then per SOC where
+    the term is on some EU label) with candidates, positives, top-k slots,
+    positives in the top k and the positive rate of each.
+    top_events: the terms that take the most drugs' top-k slots."""
+    elig = _ranked(cand, score_col, min_a)
+    elig["ever_labelled"] = elig["event"].isin(ever)
+    soc = (hierarchy.set_index("pt")["soc"] if hierarchy is not None and len(hierarchy)
+           else pd.Series(dtype=object))
+    elig["soc"] = elig["event"].map(soc).fillna("(not on any EU label)")
+    elig["in_top"] = elig["rank"] <= k
+
+    def summarise(by: str, label: str) -> pd.DataFrame:
+        g = elig.groupby(by)
+        out = pd.DataFrame({
+            "candidates": g.size(),
+            "positives": g["label"].sum(),
+            f"top{k}_slots": g["in_top"].sum(),
+            f"positives_in_top{k}": g.apply(lambda d: int((d["in_top"] & (d["label"] == 1)).sum()),
+                                           include_groups=False),
+        })
+        out["share_of_slots"] = out[f"top{k}_slots"] / max(int(elig["in_top"].sum()), 1)
+        out["positive_rate"] = out["positives"] / out["candidates"]
+        return out.reset_index().rename(columns={by: "group"}).assign(split=label)
+
+    summary = pd.concat([summarise("ever_labelled", "term on any EU label by the cutoff"),
+                         summarise("soc", "SOC")], ignore_index=True)
+    summary = summary[["split", "group", "candidates", "positives", "positive_rate", f"top{k}_slots",
+                       "share_of_slots", f"positives_in_top{k}"]]
+    summary = summary.sort_values(["split", f"top{k}_slots"], ascending=[False, False]).reset_index(drop=True)
+
+    top = elig[elig["in_top"]]
+    top_events = (top.groupby("event")
+                  .agg(drugs_with_it_in_top=("drug_key", "nunique"), positives=("label", "sum"),
+                       ever_labelled=("ever_labelled", "first"), soc=("soc", "first"))
+                  .sort_values("drugs_with_it_in_top", ascending=False).reset_index())
+    return summary, top_events
+
+
+def coverage_if_restricted(cand: pd.DataFrame, ever: set[str], score_col: str = "eb05",
+                           ks=(20, 50, 100), min_a: int = 3) -> dict:
+    """Shortlist coverage if only ever-labelled terms were eligible. The
+    denominator stays all positives, so positives whose term had never been on
+    a label count as lost."""
+    total = int((cand["label"] == 1).sum())
+    kept = cand[cand["event"].isin(ever)]
+    out = shortlist_coverage(kept, score_col, ks, min_a)
+    out["positives_lost_by_restriction"] = total - out["positives"]
+    out["positives"] = total
+    for k in ks:
+        out[f"coverage_top{k}"] = out[f"in_top{k}"] / total if total else float("nan")
+    return out

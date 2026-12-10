@@ -63,6 +63,34 @@ def cmd_coverage(args, paths):
     print(table.to_string(index=False))
 
 
+def cmd_anatomy(args, paths):
+    """What fills each drug's top k, and how coverage changes if only terms
+    already on some EU label by the cutoff are eligible (no recomputation)."""
+    from . import anatomy
+    from .known_effects import shortlist_coverage
+    base = paths.processed / args.base
+    frame = pd.read_parquet(base / "scored_candidates.parquet")
+    cutoff = pd.Timestamp(json.loads((base / "audit.json").read_text())["cutoff"])
+    ref, _ = _load_reference(paths, "pt")
+    hier = pd.read_parquet(paths.reference / "pt_hierarchy.parquet")
+    ever = anatomy.labelled_events(ref, cutoff)
+    summary, top = anatomy.anatomy(frame, ever, hier, args.score, args.k)
+    rows = [{"method": m, "eligible": which,
+             **(anatomy.coverage_if_restricted(frame, ever, col) if which == "ever-labelled terms only"
+                else shortlist_coverage(frame, col))}
+            for m, (col, _) in disproportionality.SCORE_COLUMNS.items()
+            for which in ("all terms", "ever-labelled terms only")]
+    cov = pd.DataFrame(rows)
+    summary.to_csv(base / f"shortlist_anatomy_top{args.k}.csv", index=False)
+    top.to_csv(base / f"shortlist_top_events_top{args.k}.csv", index=False)
+    cov.to_csv(base / "coverage_ever_labelled.csv", index=False)
+    print(f"cutoff {cutoff.date()}: {len(ever)} terms on some EU label by then")
+    with pd.option_context("display.width", 200, "display.max_columns", 20):
+        print(summary.head(25).to_string(index=False))
+        print(top.head(30).to_string(index=False))
+        print(cov.to_string(index=False))
+
+
 def cmd_download(args, paths):
     for q in aems.quarter_range(args.start, args.end):
         print(f"{q}: ", end="", flush=True)
@@ -390,6 +418,10 @@ def main(argv=None):
     pc.add_argument("--known", default=None, choices=["sider"], help="also remove effects already on other labels")
     cv = sub.add_parser("coverage", help="how many positives reach each drug's top 20/50/100, for a results folder")
     cv.add_argument("--base", required=True, help="folder under data/processed, e.g. postcutoff_2026-03-31_pi_update")
+    an = sub.add_parser("anatomy", help="what fills each drug's shortlist; coverage if only ever-labelled terms count")
+    an.add_argument("--base", required=True, help="folder under data/processed with scored_candidates.parquet")
+    an.add_argument("--k", type=int, default=20)
+    an.add_argument("--score", default="eb05", help="ranking column, e.g. eb05, ic025, ror_lower, prr_rank")
     ke = sub.add_parser("known-effects", help="load SIDER 4.1 (2015) known side effects for the --known filter")
     ke.add_argument("--download", action="store_true", help="fetch the SIDER files into data/reference/sider")
     ke.add_argument("--aliases", default=None)
@@ -413,7 +445,7 @@ def main(argv=None):
     {"download": cmd_download, "ingest": cmd_ingest, "reference": cmd_reference,
      "baselines": cmd_baselines, "rolling": cmd_rolling, "madrac": cmd_madrac, "postcutoff": cmd_postcutoff,
      "prac-parse": cmd_prac_parse, "known-effects": cmd_known_effects,
-     "coverage": cmd_coverage, "agent": cmd_agent}[args.cmd](args, paths)
+     "coverage": cmd_coverage, "anatomy": cmd_anatomy, "agent": cmd_agent}[args.cmd](args, paths)
 
 
 if __name__ == "__main__":

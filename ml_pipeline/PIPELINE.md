@@ -67,3 +67,22 @@ Model rationale:
 
 - Override: Gate B - user approved training 2026-12-10 - reason: JMed chose "Yes, validation first" on the decision card (train the learned ranker, tune on the 2020 EU validation cutoff only, ask again before the test sets).
 - Gate C: approved 2026-12-10 - JMed chose "Yes, score both test sets" on the decision card (score the held-out test sets once, with the shortlist setup frozen as recorded above).
+
+## Test results (each scored once, 2026-12-10, commit c5f7f0e; logs on JMed's laptop in data/processed/test_run_logs)
+
+- Step 14 final test: reported below as found; nothing was retuned afterwards.
+- Test 1 (EU, train 2020-12-31, scored 2022-12-31; 864 positives, 29 of a new kind):
+  primary shortlist 173 / 864 (20.0%), new kind 4 / 29. EB05 top 20 with the same filters 64 (7.4%), new kind 5;
+  raw EB05 57 (6.6%). Learned without lane 188 (21.8%), new kind 0. AUROC learned 0.901 vs EBGM 0.661 and
+  best classical (BCPNN) 0.676; AP 0.0182 vs 0.0019. ECE 0.0002, Brier 0.0010. Overlap with EB05 top 20:
+  30 both, 143 primary only, 27 EB05 only. Validation (199 / 875, 22.7%) held up out of sample.
+- Test 2 (PRAC after 2026-03-31, model trained 2023-12-31): pi_update (19 positives with reports, 2 new
+  kind): primary 2 / 19 vs EB05 top 20 5 / 19; new kind 0 vs 1. Learned AUROC 0.858 vs EBGM 0.795, but
+  AP 0.0011 vs 0.0018. pi_update + assessment (58, 10 new kind): primary 4 / 58 vs EB05 10 / 58; new
+  kind 0 vs 1. The learned ranker does NOT transfer to the PRAC key at the top-20 cut: PRAC signals here
+  are often class-wide (Raynaud's with four CGRP drugs, fixed eruption with seven iodinated contrast
+  agents, meningioma with progestogens) or on drugs outside the EU dataset (12 of 19), which label-history
+  features do not favour.
+- Ideas raised by these results (a union of learned and EB05 lists; class-level features) were chosen after
+  seeing the test sets, so they can only be judged on new data, for example PRAC meetings published after
+  2026-12-10.

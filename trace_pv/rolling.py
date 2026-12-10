@@ -21,7 +21,7 @@ import pandas as pd
 
 from . import disproportionality
 from .aems import Quarter, quarter_range
-from .counts import report_counts
+from .counts import report_counts_panel
 
 
 def quarter_end(q: Quarter) -> pd.Timestamp:
@@ -30,21 +30,34 @@ def quarter_end(q: Quarter) -> pd.Timestamp:
 
 def flags_by_cutoff(interim_dir: Path, quarters: list[Quarter], drug_keys: pd.DataFrame,
                     event_map: pd.DataFrame | None, target_drugs: set[str],
-                    con: duckdb.DuckDBPyConnection | None = None,
-                    progress=print) -> pd.DataFrame:
-    """One row per (cutoff, drug, event) where at least one method signals."""
+                    con: duckdb.DuckDBPyConnection | None = None, refit_every: int = 4,
+                    priors: list | None = None, progress=print) -> pd.DataFrame:
+    """One row per (cutoff, drug, event) where at least one method signals.
+    Counts for all cutoffs come from one pass over the reports
+    (counts.report_counts_panel). The MGPS prior is refitted every
+    `refit_every` cutoffs (4 = yearly for quarterly cutoffs) on the data
+    available at that cutoff only, and reused until the next refit, so no
+    cutoff ever sees a prior learned from later reports. Each fitted prior is
+    appended to `priors` when a list is given."""
     con = con or duckdb.connect()
     signal_cols = [s for _, s in disproportionality.SCORE_COLUMNS.values()]
     out = []
-    for q in quarters:
-        counts = report_counts(interim_dir, q.end_date, drug_keys, event_map,
-                               target_drugs=target_drugs, con=con)
+    by_date = {q.end_date: q for q in quarters}
+    prior, since = None, 0
+    for cut, counts in report_counts_panel(interim_dir, list(by_date), drug_keys, event_map,
+                                           target_drugs=target_drugs, con=con):
+        q = by_date[cut]
         if counts.empty:
             continue
-        scored, _ = disproportionality.score_all(counts)
+        refit = prior is None or since >= refit_every
+        scored, prior = disproportionality.score_all(counts, None if refit else prior, sensitivity=False)
+        since = 1 if refit else since + 1
+        if refit and priors is not None:
+            priors.append({"fitted_at": str(q), **prior.as_dict()})
         hit = scored[scored[signal_cols].any(axis=1)]
         out.append(hit[["drug_key", "event", "a", *signal_cols]].assign(cutoff=quarter_end(q)))
-        progress(f"{q}: {len(counts)} pairs, {len(hit)} flagged by at least one method")
+        progress(f"{q}: {len(counts)} pairs, {len(hit)} flagged by at least one method"
+                 + (" (prior refitted)" if refit else ""))
     if not out:
         return pd.DataFrame(columns=["drug_key", "event", "a", *signal_cols, "cutoff"])
     return pd.concat(out, ignore_index=True)
@@ -104,7 +117,9 @@ def run(interim_dir: Path, start: str, end: str, drug_keys: pd.DataFrame,
         out_dir: Path, progress=print) -> pd.DataFrame:
     quarters = quarter_range(start, end)
     targets = set(reference["drug_key"])
-    flags = flags_by_cutoff(interim_dir, quarters, drug_keys, event_map, targets, progress=progress)
+    priors: list = []
+    flags = flags_by_cutoff(interim_dir, quarters, drug_keys, event_map, targets, priors=priors,
+                            progress=progress)
     first = first_flags(flags)
     first_cut = quarter_end(quarters[0])
     # Score label additions up to the last cutoff plus the horizon, so late
@@ -118,4 +133,5 @@ def run(interim_dir: Path, start: str, end: str, drug_keys: pd.DataFrame,
     first.to_parquet(out_dir / "first_flags.parquet", index=False)
     detail.to_parquet(out_dir / "lead_time_detail.parquet", index=False)
     summary.to_csv(out_dir / "lead_time_summary.csv", index=False)
+    pd.DataFrame(priors).to_csv(out_dir / "mgps_priors.csv", index=False)
     return summary

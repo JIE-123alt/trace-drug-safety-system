@@ -75,3 +75,56 @@ def test_score_all_columns_present():
     for col, sig in dp.SCORE_COLUMNS.values():
         assert col in out and sig in out
     assert np.isneginf(out.loc[out["a"] < 3, "prr_rank"]).all()
+
+
+def test_mixture_quantile_matches_root_finding():
+    from scipy import optimize, special, stats
+    rng = np.random.default_rng(7)
+    q = np.r_[0.0, 1.0, 1e-20, 1 - 1e-12, rng.random(40)]
+    s1a = np.r_[1.0, 2.0, 5e3, 1.0, rng.gamma(1, 50, 40) + 1]
+    s2a = np.r_[3.0, 1e4, 2.0, 40.0, rng.gamma(1, 50, 40) + 1]
+    s1b, s2b = rng.gamma(2, 1, q.size) + 0.01, rng.gamma(2, 50, q.size) + 0.01
+    got = dp._mixture_quantile(q, s1a, s1b, s2a, s2b, 0.05)
+    for i in range(q.size):
+        def f(x):
+            return (q[i] * special.gammainc(s1a[i], x * s1b[i])
+                    + (1 - q[i]) * special.gammainc(s2a[i], x * s2b[i]) - 0.05)
+        want = optimize.brentq(f, 1e-12, 1e7, xtol=1e-14, rtol=1e-13)
+        assert got[i] == pytest.approx(want, rel=1e-8)
+
+
+def test_two_stage_fit_reaches_the_full_data_optimum():
+    # Large enough that squashing actually merges points (many pairs per count).
+    rng = np.random.default_rng(3)
+    e = rng.gamma(0.6, 3.0, 60_000)
+    lam = np.where(rng.random(e.size) < 0.85, rng.gamma(0.5, 2.0, e.size), rng.gamma(4.0, 1.0, e.size))
+    a = rng.poisson(lam * e)
+    a, e = a[a > 0].astype(float), e[a > 0]
+    fast = dp.fit_mgps_prior(a, e)
+    full = dp.fit_mgps_prior(a, e, use_squash=False)
+    assert fast.diagnostics["fit_points"] < a.size / 2
+
+    def full_negll(pr):
+        theta = np.r_[np.log([pr.alpha1, pr.beta1, pr.alpha2, pr.beta2]), np.log(pr.p / (1 - pr.p))]
+        return dp._negll(a, e, np.ones(a.size))(theta)
+    assert full_negll(fast) - full_negll(full) < 2.0
+
+
+def test_boundary_prior_triggers_sensitivity_fit(monkeypatch):
+    a, e = simulated_counts(800)
+    N = 1_000_000
+    df = pd.DataFrame({"a": a, "n_drug": np.maximum(2000, a), "n_event": np.maximum(np.round(e * N / 2000), a), "N": N})
+    calls = []
+
+    def fake_fit(n, e, bounds=dp.FREE_FIT, **kw):
+        calls.append(bounds)
+        if bounds == dp.FREE_FIT:
+            return dp.GammaMixturePrior(1e-8, 1e-3, 0.5, 0.6, 0.999999)
+        return dp.GammaMixturePrior(0.2, 0.1, 2.0, 4.0, 0.3)
+    monkeypatch.setattr(dp, "fit_mgps_prior", fake_fit)
+    _, prior = dp.ebgm(df)
+    assert calls == [dp.FREE_FIT, dp.BOUNDED_FIT]
+    assert prior.at_boundary and -1 <= prior.diagnostics["eb05_spearman_vs_bounded"] <= 1
+    calls.clear()
+    _, prior = dp.ebgm(df, sensitivity=False)
+    assert calls == [dp.FREE_FIT] and "eb05_spearman_vs_bounded" not in prior.diagnostics

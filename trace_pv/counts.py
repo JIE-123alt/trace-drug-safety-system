@@ -136,3 +136,109 @@ def case_ids_for_pair(interim_dir: Path, cutoff: str, drug_keys: pd.DataFrame,
         ORDER BY c.init_fda_dt
         LIMIT {int(limit)}
     """, [drug_key, event]).df()
+
+
+def report_counts_panel(interim_dir: Path, cutoffs: list[str], drug_keys: pd.DataFrame,
+                        event_map: pd.DataFrame | None = None,
+                        roles: tuple[str, ...] = ("PS", "SS"),
+                        target_drugs: set[str] | None = None,
+                        min_a: int = 1,
+                        con: duckdb.DuckDBPyConnection | None = None):
+    """Same counts as report_counts, for many cutoffs from ONE pass over the
+    reports. Yields (cutoff, counts) in cutoff order.
+
+    Each case version is the one in force from its own fda_dt until the
+    case's next version arrives, so it counts at every cutoff inside that
+    interval. Reading the DRUG and REAC tables once and filtering by
+    interval per cutoff replaces a full re-read per cutoff, which is what
+    made 25+ rolling cutoffs take hours. Equality with report_counts is
+    checked in tests/test_counts_panel.py."""
+    con = con or duckdb.connect()
+    cutoffs = sorted(cutoffs)
+    n = len(cutoffs)
+    con.register("drug_keys", drug_keys[["drugname", "prod_ai", "drug_key"]])
+    con.register("cutoffs", pd.DataFrame({"idx": range(n), "cut": cutoffs}))
+    demo = (interim_dir / "demo" / "*.parquet").as_posix()
+    drug_glob = (interim_dir / "drug" / "*.parquet").as_posix()
+    reac_glob = (interim_dir / "reac" / "*.parquet").as_posix()
+    deleted = interim_dir / "deleted"
+    not_deleted = ""
+    if deleted.exists() and any(deleted.glob("*.parquet")):
+        not_deleted = f"AND caseid NOT IN (SELECT caseid FROM read_parquet('{(deleted / '*.parquet').as_posix()}'))"
+    if event_map is not None:
+        con.register("event_map", event_map)
+        event_expr, event_join = "em.event", "JOIN event_map em ON em.pt = lower(trim(r.pt))"
+    else:
+        event_expr, event_join = "lower(trim(r.pt))", ""
+    roles_sql = ", ".join(f"'{r}'" for r in roles)
+
+    # 1. Versions and the cutoff indices [from_idx, to_idx) at which each is the latest.
+    con.sql(f"""
+        CREATE OR REPLACE TEMP TABLE ver AS
+        WITH v AS (
+            SELECT DISTINCT caseid, primaryid, fda_dt FROM read_parquet('{demo}')
+            WHERE fda_dt <> '' {not_deleted}
+        ), o AS (
+            SELECT primaryid, fda_dt,
+                   lead(fda_dt) OVER (PARTITION BY caseid
+                                      ORDER BY fda_dt, TRY_CAST(primaryid AS BIGINT), primaryid) AS next_dt
+            FROM v
+        )
+        SELECT primaryid,
+               (SELECT count(*) FROM cutoffs c WHERE c.cut < o.fda_dt) AS from_idx,
+               CASE WHEN next_dt IS NULL THEN {n}
+                    ELSE (SELECT count(*) FROM cutoffs c WHERE c.cut < o.next_dt) END AS to_idx
+        FROM o
+    """)
+    con.sql("CREATE OR REPLACE TEMP TABLE ver_live AS SELECT * FROM ver WHERE from_idx < to_idx")
+    # 2. Per-version drug and event sets, exactly as report_counts builds them.
+    con.sql(f"""
+        CREATE OR REPLACE TEMP TABLE prd AS
+        SELECT DISTINCT d.primaryid, k.drug_key
+        FROM read_parquet('{drug_glob}') d
+        JOIN ver_live USING (primaryid)
+        JOIN drug_keys k ON k.drugname IS NOT DISTINCT FROM d.drugname
+                        AND k.prod_ai IS NOT DISTINCT FROM d.prod_ai
+        WHERE upper(d.role_cod) IN ({roles_sql}) AND k.drug_key <> ''
+    """)
+    con.sql(f"""
+        CREATE OR REPLACE TEMP TABLE pre AS
+        SELECT DISTINCT r.primaryid, {event_expr} AS event
+        FROM read_parquet('{reac_glob}') r
+        JOIN ver_live USING (primaryid)
+        {event_join}
+        WHERE trim(r.pt) <> ''
+    """)
+    con.sql("""
+        CREATE OR REPLACE TEMP TABLE pboth AS
+        SELECT v.* FROM ver_live v
+        WHERE primaryid IN (SELECT primaryid FROM prd) AND primaryid IN (SELECT primaryid FROM pre)
+    """)
+    # Small integer ids keep the per-pair table compact.
+    con.sql("CREATE OR REPLACE TEMP TABLE did AS SELECT drug_key, row_number() OVER (ORDER BY drug_key)::INTEGER AS d FROM (SELECT DISTINCT drug_key FROM prd)")
+    con.sql("CREATE OR REPLACE TEMP TABLE eid AS SELECT event, row_number() OVER (ORDER BY event)::INTEGER AS e FROM (SELECT DISTINCT event FROM pre)")
+    con.sql("""CREATE OR REPLACE TEMP TABLE vd AS
+               SELECT did.d, b.from_idx, b.to_idx, b.primaryid FROM prd JOIN pboth b USING (primaryid) JOIN did USING (drug_key)""")
+    con.sql("""CREATE OR REPLACE TEMP TABLE ve AS
+               SELECT eid.e, b.from_idx, b.to_idx, b.primaryid FROM pre JOIN pboth b USING (primaryid) JOIN eid USING (event)""")
+    if target_drugs is not None:
+        con.register("targets", pd.DataFrame({"drug_key": sorted(target_drugs)}))
+        target_filter = "WHERE vd.d IN (SELECT d FROM did WHERE drug_key IN (SELECT drug_key FROM targets))"
+    else:
+        target_filter = ""
+    con.sql(f"""CREATE OR REPLACE TEMP TABLE vp AS
+                SELECT vd.d, ve.e, vd.from_idx, vd.to_idx
+                FROM vd JOIN ve USING (primaryid) {target_filter}""")
+
+    for i, cut in enumerate(cutoffs):
+        live = f"from_idx <= {i} AND to_idx > {i}"
+        out = con.sql(f"""
+            WITH n AS (SELECT count(*) AS N FROM pboth WHERE {live}),
+            nd AS (SELECT d, count(*) AS n_drug FROM vd WHERE {live} GROUP BY d),
+            ne AS (SELECT e, count(*) AS n_event FROM ve WHERE {live} GROUP BY e),
+            a AS (SELECT d, e, count(*) AS a FROM vp WHERE {live} GROUP BY d, e HAVING count(*) >= {int(min_a)})
+            SELECT did.drug_key, eid.event, a.a, nd.n_drug, ne.n_event, n.N
+            FROM a JOIN nd USING (d) JOIN ne USING (e) JOIN did USING (d) JOIN eid USING (e) CROSS JOIN n
+            ORDER BY did.drug_key, eid.event
+        """).df()
+        yield cut, out

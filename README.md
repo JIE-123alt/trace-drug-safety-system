@@ -24,7 +24,7 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 
-Run `python -m pytest` to check everything (56 tests, no data or API key needed).
+Run `python -m pytest` to check everything (67 tests, no data or API key needed).
 
 ## How the evaluation works
 
@@ -62,8 +62,11 @@ python -m trace_pv.cli ingest
 # 3. Baselines at a cutoff, evaluated against labels added in the next 2 years
 python -m trace_pv.cli baselines --cutoff 2020-12-31 --horizon 2
 
-# 4. Lead time across many cutoffs (RQ1); needs reports covering the whole span
-python -m trace_pv.cli rolling --start 2016Q4 --end 2022Q4 --horizon 2
+# 4. Lead time across many cutoffs (RQ1); needs reports covering the whole span.
+#    Counts for all cutoffs come from one pass over the reports; the EBGM prior is
+#    refitted yearly on data up to that date only (mgps_priors.csv lists each fit).
+#    With reports from 2018Q1, start late enough that each cutoff has some history.
+python -m trace_pv.cli rolling --start 2019Q4 --end 2023Q4 --horizon 2
 
 # 5. Malaysian signals (RQ4); needs reports up to 2024
 python -m trace_pv.cli madrac --list both
@@ -108,4 +111,6 @@ The agent defaults to `claude-opus-5-5` at medium effort. Every drug is several 
 * MedDRA: AEMS and the EU dataset both carry preferred-term text, so PT-level matching needs no licence. HLT/SOC grouping uses the hierarchy recorded in the EU dataset, which keeps one SOC per PT.
 * MADRAC: the NPRA 2024 report says 12 local signals were endorsed but names six, with no meeting date for each. They are scored at a conservative cutoff of 31 December 2023. The 26 meeting items have dates but mostly came from other regulators, so they test whether TRACE flags a harm before Malaysia acted, not before anyone knew.
 * Known-effects filter: SIDER 4.1 was frozen on 21 October 2015, so it cannot leak later knowledge, but it misses drugs approved after 2015, merges stereoisomers, shortens some names to their first word and uses US names (acetaminophen); add an alias file for those. A "confirmed" harm that SIDER already had is removed from the positives and listed in `audit.json` as known elsewhere, because it was not new.
+* EBGM prior: only pairs with at least one report are in the table, so the prior is fitted to zero-truncated counts (DuMouchel 1999). On real AEMS data that likelihood can peak on a boundary, where one gamma component collapses into a log-series shape that soaks up the excess of single-report pairs. The fit is run from three starts (one near that boundary) on squashed data (DuMouchel et al. 2001), then the best two are polished on a finer squash, because coarse squashing alone picked the wrong optimum in testing. When the result is on the boundary, `audit.json` records it, a second fit kept away from the boundary, and the Spearman correlation of the two EB05 rankings, so you can show whether the choice matters.
+* Rolling runs before 2018Q1 have no reports in this setup, so early cutoffs see less history than a real reviewer would have had. This affects every method equally; download earlier quarters to reduce it.
 * Literature search uses the date PubMed indexed each article. A paper indexed before the cutoff can still have been revised later; PubMed keeps no history of abstract changes.

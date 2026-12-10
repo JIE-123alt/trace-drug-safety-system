@@ -84,6 +84,17 @@ def cmd_baselines(args, paths):
     print(table.to_string(index=False))
 
 
+def cmd_rolling(args, paths):
+    from . import rolling
+    from .counts import build_drug_key_table
+    ref, emap = _load_reference(paths, args.level)
+    con = duckdb.connect()
+    keys = build_drug_key_table(paths.interim, set(ref["drug_key"]), load_aliases(args.aliases), con)
+    out = paths.processed / f"rolling_{args.start}_{args.end}_{args.level}_h{args.horizon:g}"
+    summary = rolling.run(paths.interim, args.start, args.end, keys, emap, ref, args.horizon, out)
+    print(summary.to_string(index=False))
+
+
 def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, level):
     from . import agent as ag
     results = [json.loads(l) for l in (run_dir / "results.jsonl").read_text().splitlines() if l.strip()]
@@ -173,6 +184,12 @@ def main(argv=None):
     b.add_argument("--horizon", type=float, default=2.0, help="years after cutoff that count as confirmation")
     b.add_argument("--level", default="pt", choices=events.LEVELS)
     b.add_argument("--aliases", default=None, help="optional CSV with columns alias,ingredient")
+    rl = sub.add_parser("rolling", help="baselines at every quarter end; lead time before the label date")
+    rl.add_argument("--start", required=True, help="first cutoff quarter, e.g. 2016Q4")
+    rl.add_argument("--end", required=True, help="last cutoff quarter, e.g. 2023Q4")
+    rl.add_argument("--horizon", type=float, default=2.0)
+    rl.add_argument("--level", default="pt", choices=events.LEVELS)
+    rl.add_argument("--aliases", default=None)
     g = sub.add_parser("agent", help="run TRACE (and its no-data control) on the baseline shortlist")
     g.add_argument("--cutoff", required=True)
     g.add_argument("--horizon", type=float, default=2.0)
@@ -186,7 +203,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     paths = default_paths().ensure()
     {"download": cmd_download, "ingest": cmd_ingest, "reference": cmd_reference,
-     "baselines": cmd_baselines, "agent": cmd_agent}[args.cmd](args, paths)
+     "baselines": cmd_baselines, "rolling": cmd_rolling, "agent": cmd_agent}[args.cmd](args, paths)
 
 
 if __name__ == "__main__":

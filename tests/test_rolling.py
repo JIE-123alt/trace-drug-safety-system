@@ -64,6 +64,9 @@ def test_runner_on_synthetic_quarters(tiny_aems, monkeypatch):
                       progress=lambda *_: None)
     assert set(out["method"]) == {"prr", "ror", "bcpnn", "ebgm"}
     assert (tiny_aems / "out" / "lead_time_summary.csv").exists()
+    again = rolling.run(tiny_aems / "interim", "2020Q1", "2020Q2", None, None, ref, 2, tiny_aems / "out",
+                        from_saved=True, progress=lambda *_: None)
+    pd.testing.assert_frame_equal(out, again)
 
 
 def test_prior_is_refitted_on_schedule_and_never_from_later_data(tiny_aems, monkeypatch):
@@ -89,3 +92,18 @@ def test_prior_is_refitted_on_schedule_and_never_from_later_data(tiny_aems, monk
                                 refit_every=every, priors=priors, progress=lambda *_: None)
         assert len(seen) == fits and len(priors) == fits
         assert priors[0]["fitted_at"] == str(quarters[0])
+
+
+def test_summary_splits_left_censored_flags_and_reports_workload():
+    from trace_pv.aems import quarter_range
+    quarters = quarter_range("2020Q1", "2020Q4")
+    first = pd.DataFrame({"drug_key": ["A", "A", "B"], "event": ["x", "y", "z"],
+                          "first_flag_date": pd.to_datetime(["2020-03-31", "2020-09-30", "2020-06-30"]),
+                          "method": ["prr"] * 3})
+    ref = pd.DataFrame({"drug_key": ["A", "A"], "event": ["x", "y"], "status": ["post_approval"] * 2,
+                        "date_added": pd.to_datetime(["2021-03-31", "2021-03-31"])})
+    s, _ = rolling.summarise(first, ref, quarters, 1)
+    r = s.set_index("method").loc["prr"]
+    assert r["flagged_before_label"] == 2 and r["flagged_at_first_cutoff"] == 1
+    assert r["flagged_before_label_after_first_cutoff"] == 1
+    assert r["flags"] == 3 and r["flags_per_early_catch"] == 1.5

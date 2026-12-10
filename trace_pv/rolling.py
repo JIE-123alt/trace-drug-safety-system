@@ -88,11 +88,19 @@ def lead_time_summary(first: pd.DataFrame, reference: pd.DataFrame, start: pd.Ti
         m = pos.merge(f[["drug_key", "event", "first_flag_date"]], on=["drug_key", "event"], how="left")
         m["lead_months"] = (m["date_added"] - m["first_flag_date"]).dt.days / 30.44
         early = m["lead_months"] > 0
+        # Flagged already at the first cutoff: the true first flag may be
+        # earlier still, so these leads are lower bounds (left-censored).
+        censored = early & (m["first_flag_date"] <= start)
+        later = early & ~censored
         rows.append({
             "method": method, "positives": len(m),
             "flagged_before_label": int(early.sum()),
             "share_flagged_before_label": float(early.mean()) if len(m) else float("nan"),
             "median_lead_months": float(m.loc[early, "lead_months"].median()) if early.any() else float("nan"),
+            "flagged_at_first_cutoff": int(censored.sum()),
+            "flagged_before_label_after_first_cutoff": int(later.sum()),
+            "median_lead_months_after_first_cutoff": (float(m.loc[later, "lead_months"].median())
+                                                      if later.any() else float("nan")),
             "flagged_only_after_label": int((m["lead_months"] <= 0).sum()),
             "never_flagged": int(m["first_flag_date"].isna().sum()),
         })
@@ -112,15 +120,9 @@ def unconfirmed_flag_burden(first: pd.DataFrame, reference: pd.DataFrame) -> pd.
              .reset_index())
 
 
-def run(interim_dir: Path, start: str, end: str, drug_keys: pd.DataFrame,
-        event_map: pd.DataFrame | None, reference: pd.DataFrame, horizon_years: float,
-        out_dir: Path, progress=print) -> pd.DataFrame:
-    quarters = quarter_range(start, end)
-    targets = set(reference["drug_key"])
-    priors: list = []
-    flags = flags_by_cutoff(interim_dir, quarters, drug_keys, event_map, targets, priors=priors,
-                            progress=progress)
-    first = first_flags(flags)
+def summarise(first: pd.DataFrame, reference: pd.DataFrame, quarters: list[Quarter],
+              horizon_years: float) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Lead-time summary and per-pair detail from first-flag dates."""
     first_cut = quarter_end(quarters[0])
     # Score label additions up to the last cutoff plus the horizon, so late
     # flags near the end still have a chance to be compared.
@@ -128,10 +130,30 @@ def run(interim_dir: Path, start: str, end: str, drug_keys: pd.DataFrame,
     summary, detail = lead_time_summary(first, reference, first_cut, last)
     burden = unconfirmed_flag_burden(first, reference)
     summary = summary.merge(burden, on="method", how="left")
+    summary["flags_per_early_catch"] = summary["flags"] / summary["flagged_before_label"].where(
+        summary["flagged_before_label"] > 0)
+    return summary, detail
+
+
+def run(interim_dir: Path, start: str, end: str, drug_keys: pd.DataFrame,
+        event_map: pd.DataFrame | None, reference: pd.DataFrame, horizon_years: float,
+        out_dir: Path, from_saved: bool = False, progress=print) -> pd.DataFrame:
+    """With from_saved, reuse first_flags.parquet from an earlier run in
+    out_dir and only redo the summary (seconds instead of minutes)."""
+    quarters = quarter_range(start, end)
     out_dir.mkdir(parents=True, exist_ok=True)
-    flags.to_parquet(out_dir / "flags_by_cutoff.parquet", index=False)
-    first.to_parquet(out_dir / "first_flags.parquet", index=False)
+    if from_saved:
+        first = pd.read_parquet(out_dir / "first_flags.parquet")
+    else:
+        targets = set(reference["drug_key"])
+        priors: list = []
+        flags = flags_by_cutoff(interim_dir, quarters, drug_keys, event_map, targets, priors=priors,
+                                progress=progress)
+        first = first_flags(flags)
+        flags.to_parquet(out_dir / "flags_by_cutoff.parquet", index=False)
+        first.to_parquet(out_dir / "first_flags.parquet", index=False)
+        pd.DataFrame(priors).to_csv(out_dir / "mgps_priors.csv", index=False)
+    summary, detail = summarise(first, reference, quarters, horizon_years)
     detail.to_parquet(out_dir / "lead_time_detail.parquet", index=False)
     summary.to_csv(out_dir / "lead_time_summary.csv", index=False)
-    pd.DataFrame(priors).to_csv(out_dir / "mgps_priors.csv", index=False)
     return summary

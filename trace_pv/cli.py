@@ -169,11 +169,13 @@ def cmd_rolling(args, paths):
     from . import rolling
     from .counts import build_drug_key_table
     ref, emap = _load_reference(paths, args.level)
-    con = duckdb.connect()
-    keys = build_drug_key_table(paths.interim, set(ref["drug_key"]), load_aliases(args.aliases), con)
+    keys = None if args.from_saved else build_drug_key_table(
+        paths.interim, set(ref["drug_key"]), load_aliases(args.aliases), duckdb.connect())
     out = paths.processed / f"rolling_{args.start}_{args.end}_{args.level}_h{args.horizon:g}"
-    summary = rolling.run(paths.interim, args.start, args.end, keys, emap, ref, args.horizon, out)
-    print(summary.to_string(index=False))
+    summary = rolling.run(paths.interim, args.start, args.end, keys, emap, ref, args.horizon, out,
+                          from_saved=args.from_saved)
+    with pd.option_context("display.width", 250, "display.max_columns", 30):
+        print(summary.to_string(index=False))
 
 
 def cmd_madrac(args, paths):
@@ -404,6 +406,8 @@ def main(argv=None):
     rl.add_argument("--horizon", type=float, default=2.0)
     rl.add_argument("--level", default="pt", choices=events.LEVELS)
     rl.add_argument("--aliases", default=None)
+    rl.add_argument("--from-saved", action="store_true",
+                    help="reuse first_flags.parquet from an earlier run with the same settings; redo only the summary")
     md = sub.add_parser("madrac", help="RQ4: score MADRAC 2024 items using only data from before each was endorsed")
     md.add_argument("--list", default="signals", choices=["signals", "issues", "both"])
     md.add_argument("--aliases", default=None)

@@ -25,7 +25,7 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 
-Run `python -m pytest` to check everything (72 tests, no data or API key needed).
+Run `python -m pytest` to check everything (76 tests, no data or API key needed).
 
 ## How the evaluation works
 
@@ -68,6 +68,9 @@ python -m trace_pv.cli baselines --cutoff 2020-12-31 --horizon 2
 #    refitted yearly on data up to that date only (mgps_priors.csv lists each fit).
 #    With reports from 2018Q1, start late enough that each cutoff has some history.
 python -m trace_pv.cli rolling --start 2019Q4 --end 2023Q4 --horizon 2
+#    Add --from-saved to redo only the summary from an earlier run's first_flags.parquet.
+#    The summary separates flags already present at the first cutoff (their lead is a
+#    lower bound) and gives flags_per_early_catch, the review workload per early catch.
 
 # 5. Malaysian signals (RQ4); needs reports up to 2024
 python -m trace_pv.cli madrac --list both

@@ -121,6 +121,17 @@ def test_cross_check_flags_differences(tmp_path):
     assert "2" not in c.index  # assessment tier is not in Section 1
 
 
+def test_cross_check_lists_every_event_of_an_epitt():
+    key = pd.DataFrame({"epitt": ["7", "7", "7", "7"], "substance": ["Bini", "Bini", "Enco", "Enco"],
+                        "event_text": ["Neutropenia", "Febrile neutropenia", "Neutropenia", "Febrile neutropenia"],
+                        "adoption_date": pd.to_datetime(["2026-10-29"] * 4), "tier": ["pi_update"] * 4})
+    parsed = pd.DataFrame({"epitt": ["7"], "substances": ["Bini; Enco"], "event_text": ["Neutropenia"],
+                           "adoption_date": pd.to_datetime(["2026-10-29"])})
+    row = prac.cross_check(parsed, key).iloc[0]
+    assert row["entered_event"] == "Neutropenia; Febrile neutropenia"
+    assert row["entered_substances"] == "Bini; Enco" and row["check"] == "in both"
+
+
 def scored_frame():
     rows = [("ATORVASTATIN", "erectile dysfunction", 5, 3.0), ("ATORVASTATIN", "nausea", 9, 2.0),
             ("ATORVASTATIN", "myalgia", 20, 4.0), ("ATORVASTATIN", "headache", 4, 1.0),

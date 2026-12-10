@@ -24,7 +24,7 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 
-Run `python -m pytest` to check everything (67 tests, no data or API key needed).
+Run `python -m pytest` to check everything (68 tests, no data or API key needed).
 
 ## How the evaluation works
 

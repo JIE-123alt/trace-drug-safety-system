@@ -135,7 +135,8 @@ def cross_check(parsed: pd.DataFrame, key: pd.DataFrame) -> pd.DataFrame:
     seen = key[key["tier"].isin(["pi_update", "excluded"])]
     k = (seen.groupby("epitt", as_index=False)
          .agg(entered_substances=("substance", lambda x: "; ".join(dict.fromkeys(x))),
-              entered_event=("event_text", "first"), entered_adoption=("adoption_date", "first"),
+              entered_event=("event_text", lambda x: "; ".join(dict.fromkeys(x.dropna()))),
+              entered_adoption=("adoption_date", "first"),
               entered_tier=("tier", "first")))
     m = p.merge(k, on="epitt", how="outer", indicator=True)
     m["check"] = m["_merge"].astype(str).map({"both": "in both", "left_only": "parsed only: add to the CSV",

@@ -114,3 +114,41 @@ def test_history_only_variant_ignores_report_counts():
     assert np.array_equal(model.predict(X), model.predict(shaken))
     assert set(learned.REPORT_FEATURES).isdisjoint(learned.HISTORY_FEATURES)
     assert set(learned.REPORT_FEATURES) | set(learned.HISTORY_FEATURES) == set(learned.FEATURES)
+
+
+def test_learned_on_a_post_cutoff_folder(tiny_aems, tmp_path, monkeypatch):
+    """Test 2 (RQ3): the EU-trained model applied to PRAC post-cutoff
+    candidates; test split only, indications required, scored once."""
+    from tests.test_prac import key_file
+    from trace_pv import counts
+    monkeypatch.setenv("TRACE_DATA", str(tiny_aems))
+    cli.main(["ingest"])
+    fake_reference(tiny_aems / "ref.pkl")
+    cli.main(["reference", "--eu", str(tiny_aems / "ref.pkl")])
+    cli.main(["postcutoff", "--cutoff", "2020-06-30", "--key", str(key_file(tmp_path))])
+    args = ["learned", "--train-cutoff", "2020-03-31", "--horizon", "0.25", "--base", "postcutoff_2020-06-30_pi_update"]
+    with pytest.raises(SystemExit):  # PRAC is a held-out set
+        cli.main(args)
+    out = tiny_aems / "processed" / "learned_test_2020-03-31_postcutoff_2020-06-30_pi_update"
+    with pytest.raises(SystemExit):  # the frozen setup needs reported indications
+        cli.main(args + ["--split", "test"])
+    assert not out.exists()
+    fake_ind = pd.DataFrame({"drug_key": ["SPIRONOLACTONE"], "indication": ["oedema"], "cases": [3], "share": [1.0]})
+    monkeypatch.setattr(counts, "drug_indications", lambda *a, **k: fake_ind)
+    cli.main(args + ["--split", "test"])
+    audit = json.loads((out / "audit.json").read_text())
+    base_meta = json.loads((tiny_aems / "processed" / "postcutoff_2020-06-30_pi_update" / "audit.json").read_text())
+    assert audit["base"] == "postcutoff_2020-06-30_pi_update"
+    assert audit["horizon_years"] == base_meta["horizon_years"] != 0.25  # the agent reads the PRAC window
+    assert audit["train_horizon_years"] == 0.25 and audit["primary_shortlist"]["new_kind_lane"] == 3
+    lanes = pd.read_csv(out / "two_lane_shortlists.csv")
+    assert lanes["primary"].sum() == 1
+    pos = pd.read_csv(out / "positives.csv")
+    assert set(pos["event"]) == {"erectile dysfunction", "acute kidney injury"}
+    assert {"rank_learned", "rank_ebgm", "on_primary_shortlist", "on_eb05_top20"} <= set(pos.columns)
+    assert not pos["on_primary_shortlist"].any()  # tiny pairs have fewer than 3 reports, so no list holds them
+    assert "drugs" in pd.read_csv(out / "metrics.csv")
+    cli.main(["agent", "--base", out.name, "--shortlist-score", "learned", "--new-kind-lane", "3",
+              "--drop-non-reaction", "--drop-indication-terms", "--dry-run"])
+    with pytest.raises(SystemExit):  # scored once
+        cli.main(args + ["--split", "test"])

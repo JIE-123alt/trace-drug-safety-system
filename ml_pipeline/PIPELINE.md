@@ -44,8 +44,26 @@ Model rationale:
 ## Figures
 
 - Figure 04_term_type_shortlist.png: on the EU set at the 2020 cutoff, terms never on any EU label take 59% of top-20 slots but only 0.018% of them are later labelled, against 0.344% for terms already on some label. This is the motivation for the label-history features. (From the anatomy command, validation cutoff.)
+- Figure 12_validation_shortlists.png: validation (train 2018-12-31, scored 2020-12-31): share of the 875 later-labelled harms, and of the 28 harms of a new kind, in their drug's top 20. EB05 baseline 6.3% / 21.4%; learned 24.7% / 7.1%; learned + 3-slot lane 23.0% / 14.3%; learned + 3-slot lane + non-reaction and indication filters 22.7% / 17.9% (the frozen setup).
+
+## Frozen setup for the test splits (recorded before any test run)
+
+- Primary shortlist: learned ranker (all 13 features, L2 = 1.0, standardised, NaN = training mean), top 20
+  per drug among pairs with at least 3 reports; the last 3 slots are the new-kind lane (top EB05 events whose
+  term was on no EU label by the cutoff); terms on the non-reaction list (31 patterns, commit 1797cb3) and
+  terms naming the drug's own reported indication are removed first.
+- Baseline compared on the same footing: EB05 top 20 (raw, and with the same two filters).
+- Primary metric: shortlist coverage of all positives and of new-kind positives. Secondary: AUROC, AP,
+  recall at k, calibration (ECE, Brier) of the learned probabilities. All two_lane_shortlists.csv rows and
+  the ablations are reported too, but the primary row is the one named here.
+- Test 1: learned --train-cutoff 2020-12-31 --cutoff 2022-12-31 --split test --ablations.
+- Test 2: model trained at 2023-12-31 (outcomes to 2025-12-31), applied to the PRAC post-cutoff candidates
+  at 2026-03-31; primary tier pi_update, secondary pi_update+assessment. Disclosure: EB05 baselines were
+  already run on the PRAC set, and one design choice (rejecting a hard never-labelled filter) cited a PRAC
+  pair, so Test 2 is untouched for the learned model but not fully for shortlist design.
+- No retuning after a test result. If a test run is broken (code error), the fix and rerun are reported.
 
 ## Sign-offs
 
 - Override: Gate B - user approved training 2026-12-10 - reason: JMed chose "Yes, validation first" on the decision card (train the learned ranker, tune on the 2020 EU validation cutoff only, ask again before the test sets).
-- Test sets: not yet signed off; ask JMed before any run on Test 1 or Test 2.
+- Gate C: approved 2026-12-10 - JMed chose "Yes, score both test sets" on the decision card (score the held-out test sets once, with the shortlist setup frozen as recorded above).

@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 
 import duckdb
+import numpy as np
 import pandas as pd
 
 from . import aems, disproportionality, evaluate, events, reference
@@ -105,8 +106,24 @@ def cmd_learned(args, paths):
     one final look (see ml_pipeline/PIPELINE.md) and refuses to overwrite."""
     from . import learned
     from .counts import build_drug_key_table, report_counts_panel
-    cutoff, t0 = pd.Timestamp(args.cutoff), pd.Timestamp(args.train_cutoff)
-    out = paths.processed / f"learned_{args.split}_{t0.date()}_{cutoff.date()}_pt_h{args.horizon:g}"
+    t0 = pd.Timestamp(args.train_cutoff)
+    base = None
+    if args.base:
+        # A post-cutoff PRAC folder (RQ3) is a held-out set: the model is
+        # trained on the EU set at --train-cutoff and applied to its candidates.
+        if args.split != "test":
+            raise SystemExit("A post-cutoff folder is a held-out test set: pass --split test")
+        base = paths.processed / args.base
+        if not (base / "scored_candidates.parquet").exists():
+            raise SystemExit(f"{base} is missing; run the postcutoff command first")
+        meta = json.loads((base / "audit.json").read_text())
+        cutoff = pd.Timestamp(meta["cutoff"])
+        out = paths.processed / f"learned_test_{t0.date()}_{args.base}"
+    elif args.cutoff:
+        cutoff = pd.Timestamp(args.cutoff)
+        out = paths.processed / f"learned_{args.split}_{t0.date()}_{cutoff.date()}_pt_h{args.horizon:g}"
+    else:
+        raise SystemExit("Give --cutoff (EU set) or --base (a postcutoff_... folder)")
     if args.split == "test" and out.exists():
         raise SystemExit(f"{out} already exists: a held-out set is scored once. Delete it only if that run "
                          "was broken, and say so in the write-up.")
@@ -114,17 +131,26 @@ def cmd_learned(args, paths):
     vocab = set(ref["drug_key"])
     con = duckdb.connect()
     keys = build_drug_key_table(paths.interim, vocab, load_aliases(args.aliases), con)
-    cuts = {t0.strftime("%Y%m%d"): None, cutoff.strftime("%Y%m%d"): None}
+    cuts = {t0.strftime("%Y%m%d"): None}
+    if base is None:
+        cuts[cutoff.strftime("%Y%m%d")] = None
     for cut, counts in report_counts_panel(paths.interim, list(cuts), keys, None, target_drugs=vocab, con=con):
         cuts[cut] = counts
     scored_t0, prior_t0 = disproportionality.score_all(cuts[t0.strftime("%Y%m%d")], sensitivity=False)
-    scored, prior = disproportionality.score_all(cuts[cutoff.strftime("%Y%m%d")])
     try:
         train, train_audit = learned.train_frame(scored_t0, ref, t0, args.horizon, cutoff)
     except ValueError as e:
         raise SystemExit(str(e))
-    frame = evaluate.build_eval_frame(scored, ref, cutoff, args.horizon)
-    cand, audit = frame.candidates, dict(frame.audit)
+    if base is None:
+        scored, prior = disproportionality.score_all(cuts[cutoff.strftime("%Y%m%d")])
+        frame = evaluate.build_eval_frame(scored, ref, cutoff, args.horizon)
+        cand, audit = frame.candidates, dict(frame.audit)
+        cand_keys, prior_info = keys, prior.as_dict()
+    else:
+        cand = pd.read_parquet(base / "scored_candidates.parquet")
+        audit = {k: v for k, v in meta.items() if k != "mgps_prior"}
+        audit["base"] = args.base
+        cand_keys, prior_info = pd.read_parquet(base / "drug_keys.parquet"), meta.get("mgps_prior")
     variants = learned.VARIANTS if args.ablations else {"learned": learned.FEATURES}
     scores, models = learned.train_and_score(train, t0, cand, cutoff, ref, args.l2, variants)
     for name, sc in scores.items():
@@ -142,7 +168,10 @@ def cmd_learned(args, paths):
     # The drug's own reported indications up to the cutoff (empty until
     # `ingest --tables indi` has run): an event that names the treated
     # disease is confounded by indication, not a new harm.
-    indications = drug_indications(paths.interim, cutoff.strftime("%Y%m%d"), keys, vocab, con=con)
+    indications = drug_indications(paths.interim, cutoff.strftime("%Y%m%d"), cand_keys,
+                                   set(cand["drug_key"]), con=con)
+    if args.split == "test" and indications.empty:
+        raise SystemExit("The frozen test setup removes indication terms: run `ingest --tables indi` first")
     cand["indication_term"] = indication_terms(cand, indications)
     pos_ind = cand[(cand["label"] == 1) & cand["indication_term"].notna()]
     audit["indications_ingested"] = not indications.empty
@@ -167,9 +196,36 @@ def cmd_learned(args, paths):
                            "score": sc, "new_kind_lane": m, "removed": removed,
                            **list_coverage(cand, ag.shortlist(pools[removed], 20, sc, new_kind_lane=m))}
                           for removed, sc, ms in plan for m in ms])
+    # The setup frozen in ml_pipeline/PIPELINE.md before the test runs.
+    primary = ("learned", 3, "non-reaction + indication")
+    lanes["primary"] = [(r.score, r.new_kind_lane, r.removed) == primary for r in lanes.itertuples()]
+    # Every positive with its rank in its own drug's list under each score
+    # (ties count against the score) and whether the primary list has it.
+    cols = _score_cols(cand)
+    ranks = {f"rank_{m}": cand[c].replace([np.inf, -np.inf], np.nan).fillna(-np.inf)
+             .groupby(cand["drug_key"]).rank(method="max", ascending=False) for m, c in cols.items()}
+    pos = cand.assign(**ranks)[cand["label"] == 1]
+    keep = [c for c in ["drug_key", "event", "a", "eb05", "learned", "new_kind_term", "non_reaction",
+                        "indication_term", "on_eu_dataset", "tier", "adoption_date", "date_added"] if c in pos]
+    pos = pos[keep + list(ranks)].copy()
+    picked = set()
+    if primary[2] in pools:
+        picked = {(d, e) for d, es in ag.shortlist(pools[primary[2]], 20, primary[0],
+                                                   new_kind_lane=primary[1]).items() for e in es}
+    eb05_top = {(d, e) for d, es in ag.shortlist(cand, 20, "eb05").items() for e in es}
+    pos["on_primary_shortlist"] = [(d, e) in picked for d, e in zip(pos["drug_key"], pos["event"])]
+    pos["on_eb05_top20"] = [(d, e) in eb05_top for d, e in zip(pos["drug_key"], pos["event"])]
+    if "on_eu_dataset" in cand:  # PRAC: nationally authorised drugs keep their already-labelled events
+        groups = [("on_eu_dataset", cand[cand["on_eu_dataset"]]), ("not_on_eu_dataset", cand[~cand["on_eu_dataset"]])]
+        by_group = [(n, g) for n, g in groups if g["label"].sum() > 0]
+        table = pd.concat([table.assign(drugs="all")] + [evaluate.compare_methods(g, cols).assign(drugs=n)
+                                                          for n, g in by_group], ignore_index=True)
+        coverage = pd.concat([coverage] + [_coverage_table(g).assign(positives_scope=f"all, {n}")
+                                           for n, g in by_group], ignore_index=True)
     out.mkdir(parents=True, exist_ok=True)
     cand.to_parquet(out / "scored_candidates.parquet", index=False)
-    keys.to_parquet(out / "drug_keys.parquet", index=False)
+    cand_keys.to_parquet(out / "drug_keys.parquet", index=False)
+    pos.to_csv(out / "positives.csv", index=False)
     table.to_csv(out / "metrics.csv", index=False)
     coverage.to_csv(out / "shortlist_coverage.csv", index=False)
     lanes.to_csv(out / "two_lane_shortlists.csv", index=False)
@@ -177,8 +233,9 @@ def cmd_learned(args, paths):
     (out / "model.json").write_text(json.dumps({n: m.as_dict() for n, m in models.items()}, indent=2))
     (out / "audit.json").write_text(json.dumps({
         "cutoff": str(cutoff.date()), "level": "pt", "horizon_years": args.horizon, "split": args.split,
+        "train_horizon_years": args.horizon, "primary_shortlist": dict(zip(["score", "new_kind_lane", "removed"], primary)),
         "train": train_audit, "learned_calibration": calib,
-        "mgps_prior": prior.as_dict(), "mgps_prior_train": prior_t0.as_dict(), **audit}, indent=2, default=str))
+        "mgps_prior": prior_info, "mgps_prior_train": prior_t0.as_dict(), **audit}, indent=2, default=str))
     with pd.option_context("display.width", 250, "display.max_columns", 30):
         print(json.dumps({"train": train_audit, "evaluated": audit, "learned_calibration": calib},
                          indent=2, default=str))
@@ -186,6 +243,7 @@ def cmd_learned(args, paths):
         print(table.to_string(index=False))
         print(coverage.to_string(index=False))
         print(lanes.to_string(index=False))
+        print(pos.sort_values(["on_primary_shortlist", "rank_learned"], ascending=[False, True]).head(40).to_string(index=False))
     print(f"Saved to {out}")
 
 
@@ -554,7 +612,9 @@ def main(argv=None):
     cv.add_argument("--base", required=True, help="folder under data/processed, e.g. postcutoff_2026-03-31_pi_update")
     lr = sub.add_parser("learned", help="learned shortlist ranker: train at an earlier cutoff, score like baselines")
     lr.add_argument("--train-cutoff", required=True, help="e.g. 2018-12-31; plus --horizon must end by --cutoff")
-    lr.add_argument("--cutoff", required=True, help="cutoff to score, e.g. 2020-12-31 (validation)")
+    lr.add_argument("--cutoff", default=None, help="cutoff to score on the EU set, e.g. 2020-12-31 (validation)")
+    lr.add_argument("--base", default=None,
+                    help="instead of --cutoff: a postcutoff_... folder (PRAC, RQ3) to apply the model to; test split only")
     lr.add_argument("--split", choices=["validation", "test"], default="validation",
                     help="test = the one final look; refuses to overwrite an earlier test run")
     lr.add_argument("--horizon", type=float, default=2.0)

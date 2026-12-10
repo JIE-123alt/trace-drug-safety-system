@@ -26,7 +26,7 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 
-Run `python -m pytest` to check everything (86 tests, no data or API key needed).
+Run `python -m pytest` to check everything (87 tests, no data or API key needed).
 
 ## How the evaluation works
 
@@ -119,7 +119,12 @@ python -m trace_pv.cli learned --train-cutoff 2018-12-31 --cutoff 2020-12-31 --a
 #    first ingest skipped:  python -m trace_pv.cli ingest --tables indi
 #    The learned run then adds "non-reaction + indication" rows to two_lane_shortlists.csv,
 #    lists the positives the check would drop (audit.json), and saves drug_indications.csv.
-# python -m trace_pv.cli learned --train-cutoff 2020-12-31 --cutoff 2022-12-31 --split test   # once, later
+#    Test splits, once each, with the setup frozen in ml_pipeline/PIPELINE.md (learned top 20,
+#    3-slot new-kind lane, non-reaction and indication terms removed; the "primary" row of
+#    two_lane_shortlists.csv, and positives.csv says which harms it holds):
+# python -m trace_pv.cli learned --train-cutoff 2020-12-31 --cutoff 2022-12-31 --split test --ablations
+# python -m trace_pv.cli learned --train-cutoff 2023-12-31 --base postcutoff_2026-03-31_pi_update --split test --ablations
+#    (--base applies the EU-trained model to the PRAC post-cutoff candidates, RQ3)
 
 # 8. Add a newer PRAC meeting: download its "PRAC recommendations on signals" PDF from
 #    https://www.ema.europa.eu/en/human-regulatory-overview/post-authorisation/pharmacovigilance-post-authorisation/signal-management/prac-recommendations-safety-signals

@@ -34,3 +34,19 @@ def test_dedup_as_of_cutoff_uses_version_known_then(tiny_aems):
     cases = aems.dedup_cases(tiny_aems / "interim", cutoff="20200331")
     assert cases.set_index("caseid").loc["100", "primaryid"] == "1001"
     assert "500" not in set(cases["caseid"])
+
+
+def test_ingest_accepts_reissued_table_name(tmp_path):
+    """2018Q1 ships DEMO18Q1_new.txt; if both versions exist the re-issue wins."""
+    import zipfile
+    from tests.conftest import DEMO_H, DRUG_H, REAC_H, demo, drug, reac
+    z = tmp_path / "faers_ascii_2018q1.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("ASCII/DEMO18Q1.txt", "\n".join([DEMO_H, demo(1, 1, 1, "20180101")]) + "\n")
+        zf.writestr("ASCII/DEMO18Q1_new.txt", "\n".join([DEMO_H, demo(2, 2, 1, "20180102")]) + "\n")
+        zf.writestr("ASCII/DRUG18Q1.txt", "\n".join([DRUG_H, drug(2, 2, 1, "PS", "ASPIRIN", "ASPIRIN")]) + "\n")
+        zf.writestr("ASCII/REAC18Q1.txt", "\n".join([REAC_H, reac(2, 2, "Nausea")]) + "\n")
+    stats = aems.ingest_quarter(z, aems.Quarter.parse("2018Q1"), tmp_path / "interim")
+    assert stats["demo_rows"] == 1
+    import pandas as pd
+    assert pd.read_parquet(tmp_path / "interim" / "demo" / "2018Q1.parquet")["primaryid"].tolist() == ["2"]

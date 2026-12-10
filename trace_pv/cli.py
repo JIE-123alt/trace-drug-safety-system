@@ -1,0 +1,193 @@
+"""Command line for the TRACE pipeline. Run `python -m trace_pv.cli --help`.
+
+Typical first run (several GB of downloads; start with a few quarters):
+
+    python -m trace_pv.cli download --start 2019Q1 --end 2021Q4
+    python -m trace_pv.cli ingest
+    python -m trace_pv.cli reference --eu path/to/Processed_database.xlsx
+    python -m trace_pv.cli baselines --cutoff 2020-12-31 --horizon 2
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import duckdb
+import pandas as pd
+
+from . import aems, disproportionality, evaluate, events, reference
+from .config import default_paths
+from .drugnames import load_aliases
+
+
+def cmd_download(args, paths):
+    for q in aems.quarter_range(args.start, args.end):
+        print(f"{q}: ", end="", flush=True)
+        print(aems.download_quarter(q, paths.raw).name)
+
+
+def cmd_ingest(args, paths):
+    log = []
+    for z in sorted(paths.raw.glob("faers_ascii_*.zip")):
+        q = aems.Quarter.parse(z.stem.split("_")[-1])
+        if (paths.interim / "demo" / f"{q}.parquet").exists() and not args.force:
+            continue
+        stats = aems.ingest_quarter(z, q, paths.interim)
+        log.append({"quarter": str(q), **stats})
+        print(q, stats)
+    if log:
+        out = paths.processed / "ingest_log.csv"
+        prev = pd.read_csv(out) if out.exists() else pd.DataFrame()
+        pd.concat([prev, pd.DataFrame(log)]).drop_duplicates("quarter", keep="last").to_csv(out, index=False)
+
+
+def cmd_reference(args, paths):
+    pairs, audit = reference.load_eu_reference(Path(args.eu))
+    pairs.to_parquet(paths.reference / "eu_pairs.parquet", index=False)
+    reference.pt_hierarchy(pairs).to_parquet(paths.reference / "pt_hierarchy.parquet", index=False)
+    (paths.reference / "eu_audit.json").write_text(json.dumps(audit, indent=2))
+    print(json.dumps(audit, indent=2))
+
+
+def _load_reference(paths, level):
+    pairs = pd.read_parquet(paths.reference / "eu_pairs.parquet")
+    hier = pd.read_parquet(paths.reference / "pt_hierarchy.parquet")
+    return events.map_reference_pairs(pairs, level), events.event_map(level, hier)
+
+
+def cmd_baselines(args, paths):
+    cutoff = pd.Timestamp(args.cutoff)
+    ref, emap = _load_reference(paths, args.level)
+    vocab = set(ref["drug_key"])
+    con = duckdb.connect()
+    from .counts import build_drug_key_table, report_counts
+    keys = build_drug_key_table(paths.interim, vocab, load_aliases(args.aliases), con)
+    cov = keys["key_source"].value_counts().to_dict()
+    counts = report_counts(paths.interim, cutoff.strftime("%Y%m%d"), keys, emap,
+                           target_drugs=vocab, con=con)
+    scored, prior = disproportionality.score_all(counts)
+    frame = evaluate.build_eval_frame(scored, ref, cutoff, args.horizon)
+    cols = {m: c for m, (c, _) in disproportionality.SCORE_COLUMNS.items()}
+    table = evaluate.compare_methods(frame.candidates, cols)
+    tag = f"{cutoff.date()}_{args.level}_h{args.horizon:g}"
+    out = paths.processed / f"baselines_{tag}"
+    out.mkdir(parents=True, exist_ok=True)
+    frame.candidates.to_parquet(out / "scored_candidates.parquet", index=False)
+    keys.to_parquet(out / "drug_keys.parquet", index=False)
+    table.to_csv(out / "metrics.csv", index=False)
+    (out / "audit.json").write_text(json.dumps({
+        "cutoff": str(cutoff.date()), "level": args.level, "horizon_years": args.horizon,
+        "drug_name_coverage": cov, "mgps_prior": prior.as_dict(), **frame.audit,
+    }, indent=2, default=str))
+    print(json.dumps(frame.audit, indent=2))
+    print(table.to_string(index=False))
+
+
+def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, level):
+    from . import agent as ag
+    results = [json.loads(l) for l in (run_dir / "results.jsonl").read_text().splitlines() if l.strip()]
+    a = ag.assessments_frame(results)
+    report = {"runs": len(results), "errors": sum(1 for r in results if r["error"]),
+              "cited_ids": sum(r["cited_ids"] for r in results),
+              "cited_ids_not_retrieved": sum(r["cited_ids_not_retrieved"] for r in results),
+              "tokens": {k: sum(r["usage"][k] for r in results) for k in results[0]["usage"]} if results else {}}
+    reviewed = cand.merge(pd.DataFrame([(r["drug"], e) for r in results for e in r.get("shortlist", [])],
+                                       columns=["drug_key", "event"]).drop_duplicates(), on=["drug_key", "event"])
+    rows = []
+    for mode, g in a.groupby("mode"):
+        m = reviewed.merge(g[["drug_key", "event", "confidence", "abstain", "agent_score"]],
+                           on=["drug_key", "event"], how="left")
+        missing = int(m["agent_score"].isna().sum())  # shortlisted but not returned by the agent
+        m["agent_score"] = m["agent_score"].fillna(-3.0)
+        rows.append({"method": f"agent_{mode}", "not_returned": missing,
+                     **evaluate.ranking_metrics(m["label"].to_numpy(), m["agent_score"].to_numpy())})
+        ans = m[m["abstain"].eq(False)]
+        report[f"{mode}_calibration"] = evaluate.calibration(ans["confidence"].to_numpy(), ans["label"].to_numpy())
+        report[f"{mode}_abstention"] = evaluate.abstention_effect(m["label"].to_numpy(), m["abstain"].eq(True).to_numpy())
+        evaluate.reliability_table(ans["confidence"].to_numpy(), ans["label"].to_numpy()).to_csv(
+            run_dir / f"reliability_{mode}.csv", index=False)
+    rows.append({"method": "eb05_same_shortlist", "not_returned": 0,
+                 **evaluate.ranking_metrics(reviewed["label"].to_numpy(), reviewed["eb05"].to_numpy())})
+    table = pd.DataFrame(rows)
+    table.to_csv(run_dir / "metrics.csv", index=False)
+    (run_dir / "report.json").write_text(json.dumps(report, indent=2, default=str))
+    print(json.dumps(report, indent=2, default=str))
+    print(table.to_string(index=False))
+
+
+def cmd_agent(args, paths):
+    from . import agent as ag
+    from .counts import case_ids_for_pair
+    cutoff = pd.Timestamp(args.cutoff)
+    base = paths.processed / f"baselines_{cutoff.date()}_{args.level}_h{args.horizon:g}"
+    if not base.exists():
+        raise SystemExit(f"Run the baselines command first: {base} is missing")
+    cand = pd.read_parquet(base / "scored_candidates.parquet")
+    lists = ag.shortlist(cand, per_drug=args.per_drug)
+    drugs = sorted(lists)[: args.max_drugs] if args.max_drugs else sorted(lists)
+    n_events = sum(len(lists[d]) for d in drugs)
+    modes = ["no_data", "full"] if args.mode == "both" else [args.mode]
+    print(f"{len(drugs)} drugs, {n_events} drug-event pairs, modes: {modes}, model: {args.model}")
+    if args.dry_run:
+        # Rough planning numbers only; measure real usage on a 5-drug pilot first.
+        print("Dry run: no API calls made. Pilot with --max-drugs 5 and read report.json tokens before scaling up.")
+        return
+    ref, _ = _load_reference(paths, args.level)
+    label = ref[(ref["date_added"] <= cutoff)][["drug_key", "event", "date_added"]]
+    keys = pd.read_parquet(base / "drug_keys.parquet")
+    con = duckdb.connect()
+    lookup = lambda d, e: case_ids_for_pair(paths.interim, cutoff.strftime("%Y%m%d"), keys, d, e, con=con)
+    backend = ag.EvidenceBackend(cand, label, lookup)
+    run_dir = base / f"agent_{args.model}_{args.effort}"
+    run_dir.mkdir(exist_ok=True)
+    done = set()
+    if (run_dir / "results.jsonl").exists():
+        done = {(r["drug"], r["mode"]) for r in map(json.loads, (run_dir / "results.jsonl").read_text().splitlines()) if r}
+    for mode in modes:
+        cfg = ag.AgentConfig(model=args.model, effort=args.effort, no_data=(mode == "no_data"))
+        for d in drugs:
+            if (d, mode) in done:
+                continue
+            res = ag.review_drug(d, lists[d], str(cutoff.date()), args.horizon,
+                                 None if mode == "no_data" else backend, cfg, run_dir / "transcripts.jsonl")
+            res["shortlist"] = lists[d]
+            with open(run_dir / "results.jsonl", "a") as fh:
+                fh.write(json.dumps(res) + "\n")
+            print(mode, d, res["error"] or f"{len(res['assessments'])} assessed", res["usage"])
+    _evaluate_agent(paths, run_dir, cand, cutoff, args.horizon, args.level)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="trace_pv")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("download", help="download AEMS quarterly ASCII zips")
+    d.add_argument("--start", required=True)
+    d.add_argument("--end", required=True)
+    i = sub.add_parser("ingest", help="convert downloaded zips to parquet")
+    i.add_argument("--force", action="store_true")
+    r = sub.add_parser("reference", help="load the EU time-indexed label dataset")
+    r.add_argument("--eu", required=True, help="Processed_database.xlsx from the UnionRegister repo")
+    b = sub.add_parser("baselines", help="score PRR/ROR/BCPNN/EBGM at a cutoff and evaluate")
+    b.add_argument("--cutoff", required=True, help="YYYY-MM-DD")
+    b.add_argument("--horizon", type=float, default=2.0, help="years after cutoff that count as confirmation")
+    b.add_argument("--level", default="pt", choices=events.LEVELS)
+    b.add_argument("--aliases", default=None, help="optional CSV with columns alias,ingredient")
+    g = sub.add_parser("agent", help="run TRACE (and its no-data control) on the baseline shortlist")
+    g.add_argument("--cutoff", required=True)
+    g.add_argument("--horizon", type=float, default=2.0)
+    g.add_argument("--level", default="pt", choices=events.LEVELS)
+    g.add_argument("--model", default="claude-opus-5-5")
+    g.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
+    g.add_argument("--mode", default="both", choices=["both", "full", "no_data"])
+    g.add_argument("--per-drug", type=int, default=20, help="events per drug on the shortlist")
+    g.add_argument("--max-drugs", type=int, default=5, help="0 for all; start small, every drug costs money")
+    g.add_argument("--dry-run", action="store_true")
+    args = p.parse_args(argv)
+    paths = default_paths().ensure()
+    {"download": cmd_download, "ingest": cmd_ingest, "reference": cmd_reference,
+     "baselines": cmd_baselines, "agent": cmd_agent}[args.cmd](args, paths)
+
+
+if __name__ == "__main__":
+    main()

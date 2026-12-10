@@ -1,0 +1,13 @@
+# MADRAC-endorsed safety signals, NPRA Pharmacovigilance Annual Report 2024.
+# Six of the 12 were listed in the project notes; the other six still need
+# entering from the report itself. Fill endorsement_date (YYYY-MM-DD) from the
+# MADRAC meeting or NPRA communication for each signal, and check event_pt
+# against the MedDRA preferred term the report uses: the terms below are
+# provisional guesses at the matching PT.
+drug,event_text,event_pt,endorsement_date,source,pt_checked
+spironolactone,acute kidney injury,Acute kidney injury,,NPRA PV Annual Report 2024,no
+dabigatran,acute kidney injury,Acute kidney injury,,NPRA PV Annual Report 2024,no
+atorvastatin,erectile dysfunction,Erectile dysfunction,,NPRA PV Annual Report 2024,no
+ribociclib,increased creatinine,Blood creatinine increased,,NPRA PV Annual Report 2024,no
+paracetamol,fixed drug eruption,Fixed eruption,,NPRA PV Annual Report 2024,no
+amlodipine,gingival enlargement,Gingival hypertrophy,,NPRA PV Annual Report 2024,no

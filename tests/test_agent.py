@@ -50,7 +50,7 @@ def backend():
 
 def assessment(event, conf, ids, abstain=False):
     return {"event": event, "confidence": conf, "abstain": abstain, "abstain_reason": "",
-            "evidence_case_ids": ids, "statistics_used": ["eb05"], "rationale": "r"}
+            "evidence_case_ids": ids, "evidence_pmids": [], "statistics_used": ["eb05"], "rationale": "r"}
 
 
 def test_full_run_uses_tools_and_checks_citations(tmp_path):

@@ -46,11 +46,12 @@ OUTPUT_SCHEMA = {
                     "abstain": {"type": "boolean"},
                     "abstain_reason": {"type": "string"},
                     "evidence_case_ids": {"type": "array", "items": {"type": "string"}},
+                    "evidence_pmids": {"type": "array", "items": {"type": "string"}},
                     "statistics_used": {"type": "array", "items": {"type": "string"}},
                     "rationale": {"type": "string"},
                 },
                 "required": ["event", "confidence", "abstain", "abstain_reason",
-                             "evidence_case_ids", "statistics_used", "rationale"],
+                             "evidence_case_ids", "evidence_pmids", "statistics_used", "rationale"],
                 "additionalProperties": False,
             },
         }
@@ -69,12 +70,13 @@ Use the tools to look at the evidence before judging:
 - get_statistics: disproportionality scores computed from the report counts (PRR, ROR, BCPNN IC025, EBGM/EB05).
 - get_case_records: the individual reports behind a pair, with case ids.
 - get_label_events: what was already on the label at {cutoff}; use it to spot events that are a rewording or close relative of something already labelled, which are not new harms.
+- search_literature (when available): PubMed articles indexed by {cutoff} that mention both the drug and the event. Case reports and mechanistic papers can support a pair; their absence is weak evidence either way.
 
 Abstain when the evidence cannot support a judgement, for example: very few reports; the event is more plausibly the disease being treated, a complication of the indication, or a product-use or administration problem; most reports come from one source in a short burst; or the event is a near-synonym of a labelled event. Give the reason.
 
 Confidence must be a calibrated probability between 0 and 1, not a score. Among all pairs you give 0.2, about one in five should later be labelled.
 
-Cite in evidence_case_ids only case ids that a tool returned to you in this conversation. Name in statistics_used only statistics you retrieved. Keep each rationale under 60 words.
+Cite in evidence_case_ids only case ids, and in evidence_pmids only PubMed ids, that a tool returned to you in this conversation. Name in statistics_used only statistics you retrieved. Keep each rationale under 60 words.
 
 When you have assessed every event on the shortlist, reply with the JSON object only."""
 
@@ -82,7 +84,7 @@ SYSTEM_NO_DATA = """You are TRACE, a pharmacovigilance assistant. You do not giv
 
 Today's date for this task is {cutoff}. For one drug you are given a list of adverse events that are NOT on its EU label yet. You have no reports, statistics or label text: judge from your general knowledge only.
 
-For each event, estimate the probability that regulators will add it to the official product label within {horizon:g} years of {cutoff}. Abstain where you cannot judge, and say why. Confidence must be a calibrated probability between 0 and 1. Leave evidence_case_ids and statistics_used empty. Keep each rationale under 60 words.
+For each event, estimate the probability that regulators will add it to the official product label within {horizon:g} years of {cutoff}. Abstain where you cannot judge, and say why. Confidence must be a calibrated probability between 0 and 1. Leave evidence_case_ids, evidence_pmids and statistics_used empty. Keep each rationale under 60 words.
 
 Reply with the JSON object only."""
 
@@ -109,6 +111,14 @@ TOOLS = [
     },
 ]
 
+LITERATURE_TOOL = {
+    "name": "search_literature",
+    "description": "PubMed articles indexed on or before the cutoff date whose title or abstract mentions both the drug and the given event. Returns the total hit count and up to 8 articles by relevance: PubMed id, title, journal, publication date, date indexed, publication types.",
+    "input_schema": {"type": "object", "properties": {"event": {"type": "string"}},
+                     "required": ["event"], "additionalProperties": False},
+    "strict": True,
+}
+
 
 # ------------------------------------------------------------ evidence side
 @dataclass
@@ -117,7 +127,9 @@ class EvidenceBackend:
     scored: pd.DataFrame                    # disproportionality.score_all output at the cutoff
     label_at_cutoff: pd.DataFrame           # drug_key, event, date_added (<= cutoff only)
     case_lookup: Callable[[str, str], pd.DataFrame] | None = None  # (drug, event) -> records
+    literature: Callable[[str, str], dict] | None = None             # (drug, event) -> PubMed hits
     seen_case_ids: set[str] = field(default_factory=set)
+    seen_pmids: set[str] = field(default_factory=set)
 
     def __post_init__(self):
         self._stats = self.scored.set_index(["drug_key", "event"]).sort_index()
@@ -150,6 +162,16 @@ class EvidenceBackend:
         recs = df.head(25).fillna("").astype(str).to_dict(orient="records")
         self.seen_case_ids.update(str(r.get("caseid", "")) for r in recs)
         return {"total_shown": len(recs), "records": recs}
+
+    def search_literature(self, drug: str, event: str) -> dict:
+        if self.literature is None:
+            return {"error": "Literature search is not available in this run."}
+        out = self.literature(drug, event.strip().lower())
+        self.seen_pmids.update(a["pmid"] for a in out.get("articles", []))
+        return out
+
+    def tools(self) -> list[dict]:
+        return TOOLS + ([LITERATURE_TOOL] if self.literature is not None else [])
 
     def get_label_events(self, drug: str) -> dict:
         lab = self.label_at_cutoff[self.label_at_cutoff["drug_key"] == drug]
@@ -198,9 +220,9 @@ def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
     system = (SYSTEM_NO_DATA if no_data else SYSTEM_FULL).format(cutoff=cutoff, horizon=horizon)
     user = f"Drug: {drug}\nCandidate events (not on the label at {cutoff}):\n" + "\n".join(f"- {e}" for e in events)
     messages: list = [{"role": "user", "content": user}]
-    tools = None if no_data else TOOLS
+    tools = None if no_data else backend.tools()
     if backend is not None:
-        backend.seen_case_ids = set()
+        backend.seen_case_ids, backend.seen_pmids = set(), set()
     usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0}
     log = open(log_path, "a") if log_path else None
     rounds, response = 0, None
@@ -228,6 +250,8 @@ def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
                         out = backend.get_case_records(drug, block.input["event"])
                     elif block.name == "get_label_events":
                         out = backend.get_label_events(drug)
+                    elif block.name == "search_literature":
+                        out = backend.search_literature(drug, block.input["event"])
                     else:
                         raise KeyError(block.name)
                     results.append({"type": "tool_result", "tool_use_id": block.id, "content": json.dumps(out)})
@@ -254,11 +278,14 @@ def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
         except (json.JSONDecodeError, KeyError) as e:
             error = f"unparseable output: {e}"
     seen = backend.seen_case_ids if backend is not None else set()
+    seen_p = backend.seen_pmids if backend is not None else set()
     cited = [cid for a in parsed for cid in a.get("evidence_case_ids", [])]
+    cited_p = [p for a in parsed for p in a.get("evidence_pmids", [])]
     return {
         "drug": drug, "mode": "no_data" if no_data else "full", "model": cfg.model,
         "assessments": parsed, "error": error, "rounds": rounds, "usage": usage,
         "cited_ids": len(cited), "cited_ids_not_retrieved": sum(1 for c in cited if c not in seen),
+        "cited_pmids": len(cited_p), "cited_pmids_not_retrieved": sum(1 for c in cited_p if c not in seen_p),
     }
 
 
@@ -271,7 +298,8 @@ def assessments_frame(results: list[dict]) -> pd.DataFrame:
                 "drug_key": r["drug"], "event": a["event"].strip().lower(), "mode": r["mode"],
                 "confidence": min(max(float(a["confidence"]), 0.0), 1.0),
                 "abstain": bool(a["abstain"]), "abstain_reason": a["abstain_reason"],
-                "n_cited": len(a["evidence_case_ids"]), "rationale": a["rationale"],
+                "n_cited": len(a["evidence_case_ids"]), "n_pmids": len(a.get("evidence_pmids", [])),
+                "rationale": a["rationale"],
             })
     df = pd.DataFrame(rows)
     if not df.empty:

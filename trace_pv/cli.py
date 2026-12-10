@@ -102,6 +102,8 @@ def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, l
     report = {"runs": len(results), "errors": sum(1 for r in results if r["error"]),
               "cited_ids": sum(r["cited_ids"] for r in results),
               "cited_ids_not_retrieved": sum(r["cited_ids_not_retrieved"] for r in results),
+              "cited_pmids": sum(r.get("cited_pmids", 0) for r in results),
+              "cited_pmids_not_retrieved": sum(r.get("cited_pmids_not_retrieved", 0) for r in results),
               "tokens": {k: sum(r["usage"][k] for r in results) for k in results[0]["usage"]} if results else {}}
     reviewed = cand.merge(pd.DataFrame([(r["drug"], e) for r in results for e in r.get("shortlist", [])],
                                        columns=["drug_key", "event"]).drop_duplicates(), on=["drug_key", "event"])
@@ -149,8 +151,13 @@ def cmd_agent(args, paths):
     keys = pd.read_parquet(base / "drug_keys.parquet")
     con = duckdb.connect()
     lookup = lambda d, e: case_ids_for_pair(paths.interim, cutoff.strftime("%Y%m%d"), keys, d, e, con=con)
-    backend = ag.EvidenceBackend(cand, label, lookup)
-    run_dir = base / f"agent_{args.model}_{args.effort}"
+    literature = None
+    if args.literature:
+        from .literature import PubMedSearch
+        pubmed = PubMedSearch(paths.processed / "pubmed_cache")
+        literature = lambda d, e: pubmed.search(d, e, str(cutoff.date()))
+    backend = ag.EvidenceBackend(cand, label, lookup, literature)
+    run_dir = base / f"agent_{args.model}_{args.effort}{'_lit' if args.literature else ''}"
     run_dir.mkdir(exist_ok=True)
     done = set()
     if (run_dir / "results.jsonl").exists():
@@ -199,6 +206,7 @@ def main(argv=None):
     g.add_argument("--mode", default="both", choices=["both", "full", "no_data"])
     g.add_argument("--per-drug", type=int, default=20, help="events per drug on the shortlist")
     g.add_argument("--max-drugs", type=int, default=5, help="0 for all; start small, every drug costs money")
+    g.add_argument("--literature", action="store_true", help="give the agent PubMed search capped at the cutoff")
     g.add_argument("--dry-run", action="store_true")
     args = p.parse_args(argv)
     paths = default_paths().ensure()

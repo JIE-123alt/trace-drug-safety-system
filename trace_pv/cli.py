@@ -179,7 +179,7 @@ def cmd_postcutoff(args, paths):
 def cmd_prac_parse(args, paths):
     from . import prac
     parsed = pd.concat([prac.parse_pdf(Path(f)) for f in args.pdfs], ignore_index=True)
-    key = prac.load_prac(Path(args.key) if args.key else REFERENCE_DIR / "prac_signals_2026.csv")
+    key = prac.read_key(Path(args.key) if args.key else REFERENCE_DIR / "prac_signals_2026.csv")
     check = prac.cross_check(parsed, key)
     dest = paths.processed / "prac_parse_check.csv"
     check.to_csv(dest, index=False)

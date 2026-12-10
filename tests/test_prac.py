@@ -67,6 +67,40 @@ def test_parse_section1_text():
     assert (df["adoption_date"] == pd.Timestamp("2026-06-11")).all()
 
 
+WRAPPED_TEXT = """Contents
+1. Recommendations for update of the product information .......... 3
+1.1. Iodinated contrast media .......... 3
+EMA/PRAC/124080/2026 Page 1/11
+1. Recommendations for update of the product information
+1.1. Iodinated contrast media2: iobitridol; iodixanol; iohexol; iomeprol;
+iopamidol; iopromide; ioversol; ioxitalamic acid – Fixed drug
+eruption
+Authorisation procedure Non-centralised
+EPITT No 20229
+Date of adoption 11 June 2026
+1.2. Valproate and related substances4 – Neurodevelopmental disorders
+Authorisation procedure Non-centralised
+EPITT No 20191
+Date of adoption 11 June 2026
+1.3. Levonorgestrel intrauterine device 13.5 mg – Increased risk of ectopic
+pregnancy
+EPITT No 20251
+Date of adoption 9 July 2026
+2. Recommendations for submission of supplementary information
+"""
+
+
+def test_parse_joins_wrapped_headings_and_drops_footnotes():
+    df = prac.parse_section1_text(WRAPPED_TEXT).set_index("epitt")
+    assert list(df.index) == ["20229", "20191", "20251"]  # table of contents skipped
+    assert df.loc["20229", "substances"].startswith("Iodinated contrast media: iobitridol;")
+    assert df.loc["20229", "substances"].endswith("ioxitalamic acid")
+    assert df.loc["20229", "event_text"] == "Fixed drug eruption"
+    assert df.loc["20191", "substances"] == "Valproate and related substances"
+    assert df.loc["20251", "substances"] == "Levonorgestrel intrauterine device 13.5 mg"
+    assert df.loc["20251", "event_text"] == "Increased risk of ectopic pregnancy"
+
+
 def test_parse_without_section1_returns_empty():
     assert prac.parse_section1_text("nothing here").empty
 
@@ -79,7 +113,7 @@ def test_cross_check_flags_differences(tmp_path):
         "event_text": ["ED", "AKI", "Rash"],
         "adoption_date": pd.to_datetime(["2021-03-01", "2021-06-02", "2021-06-01"]),
     })
-    c = prac.cross_check(parsed, key).set_index("epitt")["check"]
+    c = prac.cross_check(parsed, prac.read_key(key_file(tmp_path))).set_index("epitt")["check"]
     assert c["1"] == "in both"
     assert c["3"] == "adoption date differs"
     assert c["99"] == "parsed only: add to the CSV"
@@ -128,13 +162,27 @@ def test_per_target_ranks_counts_ties_against_method():
 
 
 def test_shipped_key_loads():
-    raw = pd.read_csv(REPO / "data/reference/prac_signals_2026.csv", comment="#", dtype=str)
-    k = prac.load_prac(REPO / "data/reference/prac_signals_2026.csv")
-    assert len(k) == len(raw) == 61 and k["is_target"].sum() == 16
-    assert set(k["tier"]) <= {"pi_update", "assessment", "routine"}
-    assert (k["adoption_date"] >= pd.Timestamp("2026-06-01")).all()
-    assert (k["publication_date"] > k["adoption_date"]).all()
+    path = REPO / "data/reference/prac_signals_2026.csv"
+    raw = prac.read_key(path)
+    k = prac.load_prac(path)
+    assert len(k) == (raw["tier"] != "excluded").sum()  # every non-excluded row is scorable
+    assert k["is_target"].sum() == 20
+    assert (raw["adoption_date"] >= pd.Timestamp("2026-06-01")).all()
+    dated = raw["publication_date"].notna()
+    assert (raw.loc[dated, "publication_date"] > raw.loc[dated, "adoption_date"]).all()
     assert not k.duplicated(["drug_key", "event", "tier"]).any()
+    assert (raw.loc[raw["tier"] == "excluded", "event_pt"] == "").all()
+
+
+def test_excluded_rows_are_seen_but_not_scored(tmp_path):
+    p = tmp_path / "k.csv"
+    p.write_text(KEY_CSV.replace("# test key\n", "") +
+                 "2026-06,2026-06-11,,20191,valproate,Paternal exposure,,excluded,no\n")
+    assert "20191" not in set(prac.load_prac(p)["epitt"])
+    parsed = pd.DataFrame({"epitt": ["20191"], "substances": ["Valproate"], "event_text": ["x"],
+                           "adoption_date": [pd.Timestamp("2026-06-11")]})
+    c = prac.cross_check(parsed, prac.read_key(p)).set_index("epitt")["check"]
+    assert c["20191"] == "in both (excluded on purpose)"
 
 
 def test_postcutoff_command_and_agent_on_it(tiny_aems, tmp_path, monkeypatch):

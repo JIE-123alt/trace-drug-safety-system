@@ -25,55 +25,99 @@ import pandas as pd
 from .drugnames import clean_name
 
 
-def load_prac(path: Path, tiers: tuple[str, ...] = ("pi_update",)) -> pd.DataFrame:
+TIERS = ("pi_update", "assessment", "routine", "excluded")
+
+
+def read_key(path: Path) -> pd.DataFrame:
+    """The answer-key CSV as entered, every row including `excluded` ones
+    (PRAC items that are not a single drug-reaction pair, kept so the PDF
+    cross-check knows they were seen and left out on purpose)."""
     df = pd.read_csv(path, dtype=str, comment="#").fillna("")
-    df["drug_key"] = df["substance"].map(clean_name)
-    df["event"] = df["event_pt"].str.strip().str.lower()
     for c in ("adoption_date", "publication_date"):
         df[c] = pd.to_datetime(df[c], errors="coerce")
-    df = df[(df["event"] != "") & df["adoption_date"].notna()]
+    unknown = set(df["tier"]) - set(TIERS)
+    if unknown:
+        raise ValueError(f"{path}: unknown tier(s) {sorted(unknown)}; use one of {TIERS}")
+    return df
+
+
+def load_prac(path: Path, tiers: tuple[str, ...] = ("pi_update",)) -> pd.DataFrame:
+    """Scorable rows: one drug and one MedDRA PT with an adoption date."""
+    df = read_key(path)
+    df = df[(df["tier"] != "excluded") & (df["event_pt"].str.strip() != "") & df["adoption_date"].notna()].copy()
+    df["drug_key"] = df["substance"].map(clean_name)
+    df["event"] = df["event_pt"].str.strip().str.lower()
     df["is_target"] = df["tier"].isin(tiers)
     return df.reset_index(drop=True)
 
 
 # ---------------------------------------------------------------- PDF parser
-_HEADING = re.compile(r"^\s*(1\.\d+)\.\s+(.+?)\s+[–—-]\s+(.+?)\s*$")
+_ITEM_START = re.compile(r"^\s*(1\.\d+)\.\s+(\S.*)$")
+_SPLIT = re.compile(r"\s+[–—-]\s+")
+_FIELD = re.compile(r"^\s*(Authori[sz]ation procedure|EPITT|PRAC rapporteur|Date of adoption|Scope|Recommendation|"
+                    r"Background|Discussion|Summary of product characteristics|Package leaflet)\b", re.I)
 _EPITT = re.compile(r"EPITT\s*(?:No|no|number)\.?\s*:?\s*(\d{4,6})")
 _ADOPTED = re.compile(r"Date of adoption\s*:?\s*(\d{1,2}\s+\w+\s+\d{4})")
 _PAGE_FURNITURE = re.compile(r"^\s*(EMA/PRAC/\d+/\d{4}\s+)?Page\s+\d+/\d+\s*$", re.I)
+_FOOTNOTE = re.compile(r"(?<=[A-Za-z)])\d{1,2}(?=$|[\s:;,])")  # "substances4" -> "substances"
+_MAX_HEADING_LINES = 4
+
+
+def _clean(text: str) -> str:
+    return re.sub(r"\s+", " ", _FOOTNOTE.sub("", text)).strip(" :;")
 
 
 def parse_section1_text(text: str) -> pd.DataFrame:
     """Section 1 items ("Recommendations for update of the product
     information") from the plain text of a PRAC signals document.
 
-    Only Section 1 is parsed automatically: its items have fixed labels.
-    Sections 2 and 3 are tables whose cells break across lines in text
-    extraction, so enter those by hand and use this parser to check them."""
-    lines = [ln for ln in text.splitlines() if not _PAGE_FURNITURE.match(ln)]
-    start = next((i for i, ln in enumerate(lines)
-                  if re.match(r"^\s*1\.\s+Recommendations for update of the product information", ln, re.I)), None)
-    end = next((i for i, ln in enumerate(lines)
-                if re.match(r"^\s*2\.\s+Recommendations for submission", ln, re.I)), len(lines))
-    if start is None:
-        return pd.DataFrame(columns=["item", "substances", "event_text", "epitt", "adoption_date"])
-    items, cur = [], None
+    A heading such as "1.2. Iodinated contrast media: iobitridol; ... –
+    Fixed drug eruption" often wraps over two or three lines in the PDF
+    text, so lines are joined until a field label (EPITT, Date of adoption,
+    ...) starts. Footnote markers stuck to words are removed.
+
+    Only Section 1 is parsed automatically: Sections 2 and 3 are tables
+    whose cells break across lines, so enter those by hand."""
+    cols = ["item", "substances", "event_text", "epitt", "adoption_date"]
+    lines = [ln for ln in text.splitlines() if ln.strip() and not _PAGE_FURNITURE.match(ln)]
+    starts = [i for i, ln in enumerate(lines)
+              if re.match(r"^\s*1\.\s+Recommendations for update of the product information", ln, re.I)]
+    if not starts:
+        return pd.DataFrame(columns=cols)
+    start = starts[-1]  # the first match is usually the table of contents
+    end = next((i for i in range(start + 1, len(lines))
+                if re.match(r"^\s*2\.\s+Recommendations for submission", lines[i], re.I)), len(lines))
+    items, cur, heading = [], None, None
     for ln in lines[start + 1:end]:
-        m = _HEADING.match(ln)
+        m = _ITEM_START.match(ln)
         if m:
-            cur = {"item": m.group(1), "substances": m.group(2).strip(), "event_text": m.group(3).strip(),
-                   "epitt": "", "adoption_date": ""}
+            heading = [m.group(2)]
+            cur = {"item": m.group(1), "substances": "", "event_text": "", "epitt": "", "adoption_date": ""}
             items.append(cur)
             continue
         if cur is None:
             continue
+        if heading is not None and not _FIELD.match(ln) and len(heading) < _MAX_HEADING_LINES:
+            heading.append(ln.strip())
+            continue
+        if heading is not None:
+            _finish_heading(cur, heading)
+            heading = None
         if not cur["epitt"] and (e := _EPITT.search(ln)):
             cur["epitt"] = e.group(1)
         if not cur["adoption_date"] and (a := _ADOPTED.search(ln)):
             cur["adoption_date"] = a.group(1)
-    df = pd.DataFrame(items, columns=["item", "substances", "event_text", "epitt", "adoption_date"])
+    if cur is not None and heading is not None:
+        _finish_heading(cur, heading)
+    df = pd.DataFrame(items, columns=cols)
     df["adoption_date"] = pd.to_datetime(df["adoption_date"], errors="coerce", format="mixed")
     return df
+
+
+def _finish_heading(cur: dict, heading: list[str]) -> None:
+    parts = _SPLIT.split(" ".join(heading), maxsplit=1)
+    cur["substances"] = _clean(parts[0])
+    cur["event_text"] = _clean(parts[1]) if len(parts) > 1 else ""
 
 
 def parse_pdf(path: Path) -> pd.DataFrame:
@@ -83,18 +127,22 @@ def parse_pdf(path: Path) -> pd.DataFrame:
 
 
 def cross_check(parsed: pd.DataFrame, key: pd.DataFrame) -> pd.DataFrame:
-    """Compare parsed Section 1 items with the hand-entered pi_update rows by
-    EPITT number. Anything in only one of the two needs a human look."""
+    """Compare parsed Section 1 items with the answer key by EPITT number.
+    `key` is read_key() output: pi_update rows and deliberately excluded rows
+    both count as seen. Anything in only one of the two needs a human look."""
     p = parsed[["epitt", "substances", "event_text", "adoption_date"]].rename(
         columns={"adoption_date": "parsed_adoption"})
-    k = (key[key["tier"] == "pi_update"].groupby("epitt", as_index=False)
-         .agg(entered_substances=("substance", "; ".join), entered_event=("event_text", "first"),
-              entered_adoption=("adoption_date", "first")))
+    seen = key[key["tier"].isin(["pi_update", "excluded"])]
+    k = (seen.groupby("epitt", as_index=False)
+         .agg(entered_substances=("substance", lambda x: "; ".join(dict.fromkeys(x))),
+              entered_event=("event_text", "first"), entered_adoption=("adoption_date", "first"),
+              entered_tier=("tier", "first")))
     m = p.merge(k, on="epitt", how="outer", indicator=True)
     m["check"] = m["_merge"].astype(str).map({"both": "in both", "left_only": "parsed only: add to the CSV",
-                                  "right_only": "entered only: check the CSV"})
+                                              "right_only": "entered only: check the CSV"})
     same_date = m["parsed_adoption"].eq(m["entered_adoption"])
     m.loc[(m["_merge"] == "both") & ~same_date, "check"] = "adoption date differs"
+    m.loc[(m["_merge"] == "both") & same_date & (m["entered_tier"] == "excluded"), "check"] = "in both (excluded on purpose)"
     return m.drop(columns="_merge")
 
 

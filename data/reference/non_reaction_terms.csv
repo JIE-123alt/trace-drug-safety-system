@@ -1,0 +1,26 @@
+pattern,category,reason
+\boff label use\b,product use,MedDRA product-use issue: describes how the drug was used and is not a reaction
+\bproduct use\b,product use,Product use issue (for example product use in unapproved indication)
+\bunapproved indication\b,product use,Product use issue
+\bdose omission\b,medication error,Medication error: a dose was missed
+\bwrong (drug|dose|technique|product|patient|route|schedule|time|strength)\b,medication error,Medication error
+\bincorrect (dose|route|drug|product|technique|dosage)\b,medication error,Medication error
+\binappropriate schedule\b,medication error,Medication error
+\bmedication error\b,medication error,Medication error
+\bunderdose\b,medication error,Medication error
+\bexpired product\b,product issue,MedDRA product issue
+^product (administration|storage|quality|substitution|dispensing|label|preparation|packaging|physical|contamination|counterfeit|supply|availability|complaint)\b,product issue,MedDRA product issue
+\b(treatment|medication) non-?compliance\b,use behaviour,Social circumstance or use behaviour: the patient did not take the drug as prescribed
+^therapy (cessation|interrupted|non-responder|change|partial responder)$,treatment course,Surgical and medical procedures or process term about the treatment course
+^treatment failure$,lack of efficacy,Lack of effect is not a new harm of the drug
+^drug ineffective,lack of efficacy,Lack of effect is not a new harm of the drug
+\btherapeutic (product )?(response|effect) (decreased|delayed|unexpected|shortened|incomplete)\b,lack of efficacy,Lack of effect is not a new harm of the drug
+^virologic failure$,lack of efficacy,Antiviral lack of effect
+^(viral load increased|blood hiv rna increased|viral mutation identified)$,lack of efficacy,Antiviral lack of effect: the treated infection is not controlled
+\b(multiple-)?drug resistance\b,lack of efficacy,Resistance of the treated infection
+^no adverse event$,not an event,Report states that nothing happened
+\bexposure (during pregnancy|via|to)\b,exposure,Exposure report (pregnancy or other route); the outcome is reported separately
+^(maternal|paternal|foetal) exposure,exposure,Exposure report; the outcome is reported separately
+^hospitali[sz]ation$,outcome,Outcome of the case rather than a reaction
+^death$,outcome,Outcome of the case rather than a reaction (specific causes such as sudden death are kept)
+^(disease|neoplasm|malignant neoplasm) progression$,disease course,Course of the treated disease

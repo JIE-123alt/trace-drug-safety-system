@@ -88,3 +88,20 @@ def test_new_kind_lane_and_list_coverage():
     assert (c["positives"], c["in_list"], c["new_kind_positives"], c["new_kind_in_list"]) == (2, 1, 1, 1)
     c0 = anatomy.list_coverage(df, ag.shortlist(df, 3, "learned"))
     assert c0["in_list"] == 1 and c0["new_kind_in_list"] == 0
+
+
+def test_non_reaction_terms_are_flagged_and_real_reactions_kept():
+    import csv
+    import re
+    rows = list(csv.reader(open(anatomy.NON_REACTION_FILE)))
+    assert rows[0] == ["pattern", "category", "reason"] and all(len(r) == 3 for r in rows)
+    for r in rows[1:]:
+        re.compile(r[0])
+    ev = pd.Series(["Off label use", "product dose omission issue", "treatment noncompliance", "drug ineffective",
+                    "viral load increased", "death", "hospitalisation", "exposure during pregnancy",
+                    "sudden death", "immune effector cell-associated neurotoxicity syndrome", "b-cell aplasia",
+                    "overdose", "drug interaction", "rash", "mitochondrial toxicity"])
+    cat = anatomy.non_reaction_terms(ev)
+    assert cat.iloc[:8].notna().all()
+    assert cat.iloc[8:].isna().all()
+    assert cat.iloc[0] == "product use" and cat.iloc[3] == "lack of efficacy"

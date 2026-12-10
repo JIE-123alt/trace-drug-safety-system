@@ -26,7 +26,7 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 
-Run `python -m pytest` to check everything (80 tests, no data or API key needed).
+Run `python -m pytest` to check everything (81 tests, no data or API key needed).
 
 ## How the evaluation works
 
@@ -110,6 +110,9 @@ python -m trace_pv.cli learned --train-cutoff 2018-12-31 --cutoff 2020-12-31 --a
 #    The learned ranker buries harms of a new kind (history cannot predict them), so
 #    --new-kind-lane 5 keeps 5 of each drug's 20 slots for the top EB05 events whose term
 #    was on no EU label yet; two_lane_shortlists.csv compares lane sizes 0, 3, 5 and 10.
+#    --drop-non-reaction leaves off terms that describe use, errors, lack of effect, exposure,
+#    outcome or disease course rather than a reaction (data/reference/non_reaction_terms.csv,
+#    text patterns with a reason each, since MedDRA's own groupings need a licence).
 # python -m trace_pv.cli learned --train-cutoff 2020-12-31 --cutoff 2022-12-31 --split test   # once, later
 
 # 8. Add a newer PRAC meeting: download its "PRAC recommendations on signals" PDF from
@@ -137,4 +140,5 @@ The agent defaults to `claude-opus-5-5` at medium effort. Every drug is several 
 * Known-effects filter: SIDER 4.1 was frozen on 21 October 2015, so it cannot leak later knowledge, but it misses drugs approved after 2015, merges stereoisomers, shortens some names to their first word and uses US names (acetaminophen); add an alias file for those. A "confirmed" harm that SIDER already had is removed from the positives and listed in `audit.json` as known elsewhere, because it was not new. On real data the filter changed little (EBGM top-20 coverage 6.3% to 6.7% on the EU set; the PRAC shortlist set was unchanged), because SIDER covers only 17 of the 72 drugs in the post-cutoff set.
 * EBGM prior: only pairs with at least one report are in the table, so the prior is fitted to zero-truncated counts (DuMouchel 1999). On real AEMS data that likelihood can peak on a boundary, where one gamma component collapses into a log-series shape that soaks up the excess of single-report pairs. The fit is run from three starts (one near that boundary) on squashed data (DuMouchel et al. 2001), then the best two are polished on a finer squash, because coarse squashing alone picked the wrong optimum in testing. When the result is on the boundary, `audit.json` records it, a second fit kept away from the boundary, and the Spearman correlation of the two EB05 rankings, so you can show whether the choice matters.
 * Rolling runs before 2018Q1 have no reports in this setup, so early cutoffs see less history than a real reviewer would have had. This affects every method equally; download earlier quarters to reduce it.
+* Non-reaction terms: the list in `data/reference/non_reaction_terms.csv` approximates MedDRA's product-issue, medication-error and lack-of-effect concepts with text patterns. It was written after seeing which terms crowd the validation shortlists, so judge its effect on the test splits, not on validation. Overdoses are deliberately kept.
 * Literature search uses the date PubMed indexed each article. A paper indexed before the cutoff can still have been revised later; PubMed keeps no history of abstract changes.

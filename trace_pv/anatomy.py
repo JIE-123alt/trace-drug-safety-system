@@ -12,6 +12,10 @@ what a reviewer could have known on that day.
 """
 from __future__ import annotations
 
+import warnings
+from pathlib import Path
+
+import numpy as np
 import pandas as pd
 
 from .known_effects import shortlist_coverage
@@ -102,3 +106,27 @@ def list_coverage(frame: pd.DataFrame, lists: dict[str, list[str]], new_kind_col
             "coverage": float(hit.mean()) if len(pos) else float("nan"),
             "new_kind_positives": int(new.sum()), "new_kind_in_list": int((hit & new).sum()),
             "new_kind_coverage": float(hit[new].mean()) if new.any() else float("nan")}
+
+
+NON_REACTION_FILE = Path(__file__).resolve().parent.parent / "data" / "reference" / "non_reaction_terms.csv"
+
+
+def non_reaction_terms(events: pd.Series, path: Path | None = None) -> pd.Series:
+    """Category of each event term if it describes how the drug was used, a
+    medication error, lack of effect, an exposure, an outcome or the course of
+    the treated disease rather than a reaction; NaN otherwise.
+
+    The patterns (data/reference/non_reaction_terms.csv) follow MedDRA's
+    product-issue, medication-error and lack-of-effect concepts. Without a
+    MedDRA licence they are text patterns, so they are listed with a reason
+    each and should be quoted in the write-up."""
+    table = pd.read_csv(path or NON_REACTION_FILE)
+    uniq = pd.Series(pd.unique(events.astype(str).str.lower().str.strip()))
+    cat = pd.Series(np.nan, index=uniq.index, dtype=object)
+    with warnings.catch_warnings():  # the patterns use groups only for alternation
+        warnings.simplefilter("ignore", UserWarning)
+        for pattern, category in zip(table["pattern"], table["category"]):
+            hit = cat.isna() & uniq.str.contains(pattern, regex=True)
+            cat[hit] = category
+    lookup = dict(zip(uniq, cat))
+    return events.astype(str).str.lower().str.strip().map(lookup)

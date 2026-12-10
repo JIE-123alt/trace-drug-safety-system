@@ -16,12 +16,15 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | Answer keys: EU time-indexed SmPC dataset | `trace_pv/reference.py` | Loaded on the real file |
 | Malaysian answer keys: the 6 named MADRAC 2024 local signals, and 26 drug-event items from the 2024 MADRAC meetings with meeting dates | `data/reference/madrac_2024_*.csv` | Entered from the NPRA 2024 report; MedDRA terms provisional |
 | RQ4 check: each MADRAC item scored on data from before it was endorsed | `trace_pv/madrac.py` | Tested on synthetic quarters |
+| Post-cutoff answer key: EMA PRAC recommendations adopted June–October 2026, after the model's training cutoff (20 drug-harm pairs with a recommended label update, 52 pairs sent for further assessment) | `data/reference/prac_signals_2026.csv` | Entered from the published PDFs; Section 1 cross-checked with the parser on the real PDFs |
+| RQ3 memory-proof test on that key, per-harm ranks, and a PDF parser to cross-check and extend it | `trace_pv/prac.py` | Tested on synthetic quarters and synthetic PDF text |
+| Known-effects filter: clears side effects already on other labels by 2015 (SIDER 4.1) off the candidate list, and measures how many real harms reach each drug's top 20/50/100 | `trace_pv/known_effects.py` | Tested; loaded on the real SIDER files (140,677 pairs, 1,344 drugs) |
 | Rolling cutoffs: baselines at every quarter end, first-flag dates, lead time before the label date (RQ1) | `trace_pv/rolling.py` | Tested |
 | PubMed literature tool for the agent, limited to articles indexed by the cutoff, cached on disk | `trace_pv/literature.py` | Tested with a fake PubMed |
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 
-Run `python -m pytest` to check everything (39 tests, no data or API key needed).
+Run `python -m pytest` to check everything (68 tests, no data or API key needed).
 
 ## How the evaluation works
 
@@ -30,6 +33,14 @@ Run `python -m pytest` to check everything (39 tests, no data or API key needed)
 3. Positives are pairs the EU added to a label as a post-approval discovery between T and T + H.
 4. Pairs already on the label at T, pairs on the label at approval, and drugs first authorised after T are removed. Everything else with a report is "unconfirmed", not "false".
 5. The agent re-ranks a shortlist per drug (top 20 by EB05). The fair comparison at matched workload is three arms: EB05 alone, the agent with no data (RQ3), the full agent.
+
+### The memory-proof test (RQ3)
+
+Every EU label change is dated before the model's training cutoff (June 2026), so the model may simply remember it. The `postcutoff` command adds a second test set it cannot have read about: harms that EMA's safety committee (PRAC) recommended adding to product labels at meetings from June 2026 onward.
+
+* Reports are cut at 31 March 2026 by default, before the first meeting in the key.
+* Candidates are every reported event for the drugs PRAC discussed, minus events already on the EU label. A harm PRAC recommended is a positive. A signal PRAC sent for further assessment is left out, because it is neither confirmed nor rejected yet (pass `--tiers pi_update,assessment` to count those too, as a sensitivity analysis).
+* With only tens of positives, report each harm's rank among its own drug's events (`target_ranks.csv`) rather than one headline rate.
 
 ## Run it on real data
 
@@ -51,8 +62,11 @@ python -m trace_pv.cli ingest
 # 3. Baselines at a cutoff, evaluated against labels added in the next 2 years
 python -m trace_pv.cli baselines --cutoff 2020-12-31 --horizon 2
 
-# 4. Lead time across many cutoffs (RQ1); needs reports covering the whole span
-python -m trace_pv.cli rolling --start 2016Q4 --end 2022Q4 --horizon 2
+# 4. Lead time across many cutoffs (RQ1); needs reports covering the whole span.
+#    Counts for all cutoffs come from one pass over the reports; the EBGM prior is
+#    refitted yearly on data up to that date only (mgps_priors.csv lists each fit).
+#    With reports from 2018Q1, start late enough that each cutoff has some history.
+python -m trace_pv.cli rolling --start 2019Q4 --end 2023Q4 --horizon 2
 
 # 5. Malaysian signals (RQ4); needs reports up to 2024
 python -m trace_pv.cli madrac --list both
@@ -61,6 +75,24 @@ python -m trace_pv.cli madrac --list both
 ant auth login        # or set ANTHROPIC_API_KEY
 python -m trace_pv.cli agent --cutoff 2020-12-31 --horizon 2 --max-drugs 5
 #    add --literature to give it PubMed search (set NCBI_API_KEY for faster searches)
+
+# 7. Memory-proof test (RQ3); needs reports up to the newest published quarter before the cutoff
+python -m trace_pv.cli download --start 2023Q1 --end 2026Q1
+python -m trace_pv.cli ingest
+python -m trace_pv.cli postcutoff --cutoff 2026-03-31
+python -m trace_pv.cli agent --base postcutoff_2026-03-31_pi_update --max-drugs 5
+
+# 7b. Known-effects filter: clear harms already on other labels (SIDER 4.1, frozen 2015) and compare
+python -m trace_pv.cli known-effects --download
+python -m trace_pv.cli coverage --base postcutoff_2026-03-31_pi_update            # without the filter
+python -m trace_pv.cli postcutoff --cutoff 2026-03-31 --known sider               # with it
+python -m trace_pv.cli madrac --list both --known sider
+
+# 8. Add a newer PRAC meeting: download its "PRAC recommendations on signals" PDF from
+#    https://www.ema.europa.eu/en/human-regulatory-overview/post-authorisation/pharmacovigilance-post-authorisation/signal-management/prac-recommendations-safety-signals
+#    then compare it with the CSV and add any "parsed only" rows by hand
+pip install -e ".[pdf]"
+python -m trace_pv.cli prac-parse path/to/prac-recommendations.pdf
 ```
 
 Each run writes `metrics.csv`, `audit.json` (what was dropped and why) and, for the agent, `report.json` (tokens, refusals, invented citations), reliability tables and full transcripts, under `data/processed/`.
@@ -73,8 +105,12 @@ The agent defaults to `claude-opus-5-5` at medium effort. Every drug is several 
 
 * The EU dataset covers centrally authorised products only. Older generics such as atorvastatin, amlodipine and paracetamol are mostly absent, so several MADRAC signals cannot be scored against it.
 * The EU "Date Added" is the procedure closing date, usually months after a signal was first detected, so lead times look better than they are for every method equally.
-* The EU dataset's data lock is 15 December 2025 and its latest label date is 5 December 2025. No positive is dated after the model's training cutoff, so the no-data control (RQ3) is the only memorisation check available from this source. A post-cutoff subset needs another source.
+* The EU dataset's data lock is 15 December 2025 and its latest label date is 5 December 2025. No positive is dated after the model's training cutoff, so on that set the no-data control is the only memorisation check. The PRAC set below is the post-cutoff check.
+* PRAC set: small (20 confirmed pairs across 5 meetings, June–October 2026), and limited to drugs PRAC chose to discuss, so its rates are not comparable with the EU set. PRAC publishes its meeting agendas a few weeks before each recommendation, and some signals start from published case reports, so the model may have seen the question even if not the answer; June 2026 sits on the model's cutoff and the July meeting onward is cleanest. Several PRAC drugs are nationally authorised (for example desogestrel) and absent from the EU dataset, so their already-known harms cannot be removed; results are split by `on_eu_dataset` for that reason. Rows were entered from reading the PDFs; `checked=parsed` marks Section 1 rows whose EPITT number, substance and date match the parser. Sections 2 and 3 are checked by reading only.
 * 4,132 of 110,823 EU rows have no MedDRA term and 30 have an unreadable date; they are dropped and counted in `eu_audit.json`.
 * MedDRA: AEMS and the EU dataset both carry preferred-term text, so PT-level matching needs no licence. HLT/SOC grouping uses the hierarchy recorded in the EU dataset, which keeps one SOC per PT.
 * MADRAC: the NPRA 2024 report says 12 local signals were endorsed but names six, with no meeting date for each. They are scored at a conservative cutoff of 31 December 2023. The 26 meeting items have dates but mostly came from other regulators, so they test whether TRACE flags a harm before Malaysia acted, not before anyone knew.
+* Known-effects filter: SIDER 4.1 was frozen on 21 October 2015, so it cannot leak later knowledge, but it misses drugs approved after 2015, merges stereoisomers, shortens some names to their first word and uses US names (acetaminophen); add an alias file for those. A "confirmed" harm that SIDER already had is removed from the positives and listed in `audit.json` as known elsewhere, because it was not new.
+* EBGM prior: only pairs with at least one report are in the table, so the prior is fitted to zero-truncated counts (DuMouchel 1999). On real AEMS data that likelihood can peak on a boundary, where one gamma component collapses into a log-series shape that soaks up the excess of single-report pairs. The fit is run from three starts (one near that boundary) on squashed data (DuMouchel et al. 2001), then the best two are polished on a finer squash, because coarse squashing alone picked the wrong optimum in testing. When the result is on the boundary, `audit.json` records it, a second fit kept away from the boundary, and the Spearman correlation of the two EB05 rankings, so you can show whether the choice matters.
+* Rolling runs before 2018Q1 have no reports in this setup, so early cutoffs see less history than a real reviewer would have had. This affects every method equally; download earlier quarters to reduce it.
 * Literature search uses the date PubMed indexed each article. A paper indexed before the cutoff can still have been revised later; PubMed keeps no history of abstract changes.

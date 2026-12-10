@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -63,3 +64,28 @@ def test_runner_on_synthetic_quarters(tiny_aems, monkeypatch):
                       progress=lambda *_: None)
     assert set(out["method"]) == {"prr", "ror", "bcpnn", "ebgm"}
     assert (tiny_aems / "out" / "lead_time_summary.csv").exists()
+
+
+def test_prior_is_refitted_on_schedule_and_never_from_later_data(tiny_aems, monkeypatch):
+    from tests.test_aems import ingest_all
+    from trace_pv.counts import build_drug_key_table
+    from trace_pv import disproportionality as dp
+    from trace_pv.aems import quarter_range
+    import duckdb
+    ingest_all(tiny_aems)
+    keys = build_drug_key_table(tiny_aems / "interim", None, None, duckdb.connect())
+    seen = []
+    real = dp.fit_mgps_prior
+
+    def spy(n, e, **kw):
+        seen.append(int(np.sum(n)))
+        return real(n, e, **kw)
+    monkeypatch.setattr(dp, "fit_mgps_prior", spy)
+    quarters = quarter_range("2020Q1", "2020Q2")
+    for every, fits in [(1, 2), (4, 1)]:
+        seen.clear()
+        priors = []
+        rolling.flags_by_cutoff(tiny_aems / "interim", quarters, keys, None, {"ATORVASTATIN"},
+                                refit_every=every, priors=priors, progress=lambda *_: None)
+        assert len(seen) == fits and len(priors) == fits
+        assert priors[0]["fitted_at"] == str(quarters[0])

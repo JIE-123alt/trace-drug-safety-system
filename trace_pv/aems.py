@@ -47,9 +47,10 @@ KEEP = {
 }
 
 _MEMBER_PATTERNS = {
-    "demo": re.compile(r"^DEMO\d{2}Q\d\.TXT$", re.I),
-    "drug": re.compile(r"^DRUG\d{2}Q\d\.TXT$", re.I),
-    "reac": re.compile(r"^REAC\d{2}Q\d\.TXT$", re.I),
+    # FDA re-issued some tables with a suffix (2018Q1 ships DEMO18Q1_new.txt).
+    "demo": re.compile(r"^DEMO\d{2}Q\d(_new)?\.TXT$", re.I),
+    "drug": re.compile(r"^DRUG\d{2}Q\d(_new)?\.TXT$", re.I),
+    "reac": re.compile(r"^REAC\d{2}Q\d(_new)?\.TXT$", re.I),
     "deleted": re.compile(r"^DELE.*\.TXT$", re.I),
 }
 
@@ -160,6 +161,9 @@ def ingest_quarter(zip_path: Path, qtr: Quarter, interim_dir: Path) -> dict[str,
         members = {name.rsplit("/", 1)[-1]: name for name in zf.namelist()}
         for kind, pat in _MEMBER_PATTERNS.items():
             hits = [full for base, full in members.items() if pat.match(base)]
+            reissued = [h for h in hits if "_new" in h.rsplit("/", 1)[-1].lower()]
+            if kind != "deleted" and reissued:
+                hits = reissued  # the corrected re-issue replaces the original table
             if not hits:
                 if kind != "deleted":  # deleted file only exists in recent quarters
                     raise FileNotFoundError(f"{zip_path.name}: no {kind.upper()} table")

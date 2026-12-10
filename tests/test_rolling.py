@@ -1,0 +1,65 @@
+import pandas as pd
+import pytest
+
+from trace_pv import rolling
+
+
+def flags():
+    d = pd.Timestamp
+    rows = [
+        # pair P flagged by PRR in 2019Q4 and by EBGM only in 2021Q4
+        ("A", "p", d("2019-12-31"), True, True, True, False),
+        ("A", "p", d("2021-12-31"), True, True, True, True),
+        # pair Q flagged by everyone only after its label date
+        ("A", "q", d("2022-06-30"), True, True, True, True),
+        # pair R flagged early but never labelled
+        ("A", "r", d("2019-03-31"), True, False, False, False),
+    ]
+    return pd.DataFrame(rows, columns=["drug_key", "event", "cutoff",
+                                       "prr_signal", "ror_signal", "ic_signal", "eb_signal"])
+
+
+def reference():
+    d = pd.Timestamp
+    return pd.DataFrame([
+        ("A", "p", d("2021-06-30"), "post_approval"),
+        ("A", "q", d("2021-06-30"), "post_approval"),
+        ("A", "s", d("2021-01-31"), "post_approval"),   # never flagged
+        ("A", "old", d("2015-01-01"), "post_approval"),  # before the window
+    ], columns=["drug_key", "event", "date_added", "status"])
+
+
+def test_first_flags_per_method():
+    f = rolling.first_flags(flags()).set_index(["method", "event"])["first_flag_date"]
+    assert f[("prr", "p")] == pd.Timestamp("2019-12-31")
+    assert f[("ebgm", "p")] == pd.Timestamp("2021-12-31")
+    assert ("ebgm", "r") not in f.index
+
+
+def test_lead_time_summary():
+    first = rolling.first_flags(flags())
+    summary, detail = rolling.lead_time_summary(first, reference(), pd.Timestamp("2018-12-31"), pd.Timestamp("2023-12-31"))
+    s = summary.set_index("method")
+    assert s.loc["prr", "positives"] == 3
+    assert s.loc["prr", "flagged_before_label"] == 1
+    assert s.loc["prr", "median_lead_months"] == pytest.approx(547 / 30.44)
+    assert s.loc["prr", "flagged_only_after_label"] == 1 and s.loc["prr", "never_flagged"] == 1
+    assert s.loc["ebgm", "flagged_before_label"] == 0
+
+
+def test_unconfirmed_burden_counts_unlabelled_flags():
+    b = rolling.unconfirmed_flag_burden(rolling.first_flags(flags()), reference()).set_index("method")
+    assert b.loc["prr", "flags"] == 3 and b.loc["prr", "never_labelled"] == 1
+
+
+def test_runner_on_synthetic_quarters(tiny_aems, monkeypatch):
+    from tests.test_aems import ingest_all
+    from trace_pv.counts import build_drug_key_table
+    import duckdb
+    ingest_all(tiny_aems)
+    keys = build_drug_key_table(tiny_aems / "interim", None, None, duckdb.connect())
+    ref = reference().assign(drug_key="ATORVASTATIN")
+    out = rolling.run(tiny_aems / "interim", "2020Q1", "2020Q2", keys, None, ref, 2, tiny_aems / "out",
+                      progress=lambda *_: None)
+    assert set(out["method"]) == {"prr", "ror", "bcpnn", "ebgm"}
+    assert (tiny_aems / "out" / "lead_time_summary.csv").exists()

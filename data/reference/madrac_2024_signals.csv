@@ -1,0 +1,16 @@
+# Local safety signals endorsed by MADRAC in 2024.
+# Source: NPRA Pharmacovigilance Annual Report 2024, p. 22
+# (https://www.npra.gov.my/easyarticles/images/shared/FV/Annual%20Report/NPRA-PV-Annual-Report-2024.pdf).
+# The report says 12 signals were endorsed but names only these six, and gives
+# no per-signal meeting date. 2024 MADRAC meetings: 189 (14 Mar), 190 (30 May),
+# 191 (29 Aug), 192 (17 Dec). Until NPRA confirms which meeting endorsed each
+# signal, use the conservative cutoff 2023-12-31: data from before any 2024
+# meeting. event_pt is our provisional MedDRA preferred term for the report's
+# wording; check each one (pt_checked) before reporting results.
+drug,event_text,event_pt,endorsement_date,conservative_cutoff,source,pt_checked
+spironolactone,Acute kidney injury,Acute kidney injury,,2023-12-31,NPRA PV Annual Report 2024 p.22,no
+atorvastatin,Erectile dysfunction,Erectile dysfunction,,2023-12-31,NPRA PV Annual Report 2024 p.22,no
+dabigatran,Acute kidney injury,Acute kidney injury,,2023-12-31,NPRA PV Annual Report 2024 p.22,no
+ribociclib,Blood creatinine increased,Blood creatinine increased,,2023-12-31,NPRA PV Annual Report 2024 p.22,no
+paracetamol,Fixed drug eruption,Fixed eruption,,2023-12-31,NPRA PV Annual Report 2024 p.22,no
+amlodipine,Gingival enlargement,Gingival hypertrophy,,2023-12-31,NPRA PV Annual Report 2024 p.22,no

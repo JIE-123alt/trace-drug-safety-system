@@ -88,3 +88,17 @@ def coverage_if_restricted(cand: pd.DataFrame, ever: set[str], score_col: str = 
     for k in ks:
         out[f"coverage_top{k}"] = out[f"in_top{k}"] / total if total else float("nan")
     return out
+
+
+def list_coverage(frame: pd.DataFrame, lists: dict[str, list[str]], new_kind_col: str = "new_kind_term") -> dict:
+    """How many positives a fixed per-drug shortlist contains, overall and
+    split by whether the harm's term was new (on no EU label by the cutoff)."""
+    on = pd.Series([(d, e) for d, es in lists.items() for e in es], dtype=object)
+    picked = set(on)
+    pos = frame[frame["label"] == 1]
+    hit = pd.Series([(d, e) in picked for d, e in zip(pos["drug_key"], pos["event"])], index=pos.index, dtype=bool)
+    new = pos[new_kind_col].astype(bool) if new_kind_col in pos else pd.Series(False, index=pos.index)
+    return {"pairs_on_list": len(picked), "positives": int(len(pos)), "in_list": int(hit.sum()),
+            "coverage": float(hit.mean()) if len(pos) else float("nan"),
+            "new_kind_positives": int(new.sum()), "new_kind_in_list": int((hit & new).sum()),
+            "new_kind_coverage": float(hit[new].mean()) if new.any() else float("nan")}

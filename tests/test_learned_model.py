@@ -73,9 +73,12 @@ def test_learned_command(tiny_aems, monkeypatch):
     assert "all" in set(cov["positives_scope"])
     cand = pd.read_parquet(out / "scored_candidates.parquet")
     assert cand["learned_history_only"].between(0, 1).all()
+    lanes = pd.read_csv(out / "two_lane_shortlists.csv")
+    assert set(lanes["new_kind_lane"]) == {0, 3, 5, 10} and "new_kind_term" in cand
     with pytest.raises(SystemExit):  # the agent needs the column it shortlists by
         cli.main(["agent", "--base", out.name, "--shortlist-score", "no_such_score", "--dry-run"])
     cli.main(["agent", "--base", out.name, "--shortlist-score", "learned", "--dry-run"])
+    cli.main(["agent", "--base", out.name, "--shortlist-score", "learned", "--new-kind-lane", "3", "--dry-run"])
     cli.main(args + ["--split", "test"])
     with pytest.raises(SystemExit):  # a held-out set is scored once
         cli.main(args + ["--split", "test"])

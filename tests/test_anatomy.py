@@ -73,3 +73,18 @@ def test_anatomy_command(tmp_path, monkeypatch):
     restricted = cov[(cov["method"] == "ebgm") & (cov["eligible"] == "ever-labelled terms only")].iloc[0]
     assert restricted["positives_lost_by_restriction"] == 2  # neutropenia only labelled after the cutoff, PLGE never
     assert (base / "shortlist_anatomy_top2.csv").exists() and (base / "shortlist_top_events_top2.csv").exists()
+
+
+def test_new_kind_lane_and_list_coverage():
+    from trace_pv import agent as ag
+    df = pd.DataFrame({"drug_key": ["A"] * 6, "event": list("uvwxyz"), "a": [5] * 6,
+                       "learned": [6, 5, 4, 3, 2, 1], "eb05": [1, 2, 3, 4, 5, 6],
+                       "new_kind_term": [False, False, False, True, True, False],
+                       "label": [0, 0, 1, 0, 1, 0]})
+    assert ag.shortlist(df, 3, "learned") == {"A": ["u", "v", "w"]}
+    assert ag.shortlist(df, 3, "learned", new_kind_lane=1) == {"A": ["u", "v", "y"]}  # y beats x on eb05
+    assert ag.shortlist(df, 3, "learned", new_kind_lane=5) == {"A": ["u", "y", "x"]}  # spare lane slots go back
+    c = anatomy.list_coverage(df, ag.shortlist(df, 3, "learned", new_kind_lane=1))
+    assert (c["positives"], c["in_list"], c["new_kind_positives"], c["new_kind_in_list"]) == (2, 1, 1, 1)
+    c0 = anatomy.list_coverage(df, ag.shortlist(df, 3, "learned"))
+    assert c0["in_list"] == 1 and c0["new_kind_in_list"] == 0

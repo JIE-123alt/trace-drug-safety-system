@@ -26,7 +26,7 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 
-Run `python -m pytest` to check everything (79 tests, no data or API key needed).
+Run `python -m pytest` to check everything (80 tests, no data or API key needed).
 
 ## How the evaluation works
 
@@ -107,6 +107,9 @@ python -m trace_pv.cli learned --train-cutoff 2018-12-31 --cutoff 2020-12-31 --a
 #    harm's term was already on some EU label ("new kind of term" harms are the real discoveries).
 #    Then the agent can review the learned shortlist instead of the EB05 one:
 #    python -m trace_pv.cli agent --base learned_validation_2018-12-31_2020-12-31_pt_h2 --shortlist-score learned --max-drugs 5
+#    The learned ranker buries harms of a new kind (history cannot predict them), so
+#    --new-kind-lane 5 keeps 5 of each drug's 20 slots for the top EB05 events whose term
+#    was on no EU label yet; two_lane_shortlists.csv compares lane sizes 0, 3, 5 and 10.
 # python -m trace_pv.cli learned --train-cutoff 2020-12-31 --cutoff 2022-12-31 --split test   # once, later
 
 # 8. Add a newer PRAC meeting: download its "PRAC recommendations on signals" PDF from

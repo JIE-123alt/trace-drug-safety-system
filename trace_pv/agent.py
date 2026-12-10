@@ -308,9 +308,27 @@ def assessments_frame(results: list[dict]) -> pd.DataFrame:
     return df
 
 
-def shortlist(scored: pd.DataFrame, per_drug: int = 20, score_col: str = "eb05", min_a: int = 3) -> dict[str, list[str]]:
+def shortlist(scored: pd.DataFrame, per_drug: int = 20, score_col: str = "eb05", min_a: int = 3,
+              new_kind_lane: int = 0, lane_score: str = "eb05",
+              lane_col: str = "new_kind_term") -> dict[str, list[str]]:
     """Deterministic shortlist the agent reviews: top events per drug by a
     baseline score, among pairs with at least min_a reports. Uses no labels
-    other than what is already filtered out as known at the cutoff."""
-    s = scored[scored["a"] >= min_a].sort_values(score_col, ascending=False)
-    return {d: g["event"].head(per_drug).tolist() for d, g in s.groupby("drug_key", sort=True)}
+    other than what is already filtered out as known at the cutoff.
+
+    With new_kind_lane = m, the last m slots go to the top events by
+    lane_score among terms that were on no EU label by the cutoff (lane_col
+    True), and the other per_drug - m come from score_col. A learned ranker
+    built on label history buries harms of a new kind; the lane keeps the
+    strongest of them in front of the agent. Unused lane slots go back to
+    the main list."""
+    s = scored[scored["a"] >= min_a]
+    out = {}
+    for d, g in s.groupby("drug_key", sort=True):
+        lane: list[str] = []
+        if new_kind_lane:
+            lane = (g[g[lane_col].astype(bool)].sort_values(lane_score, ascending=False, kind="mergesort")
+                    ["event"].head(new_kind_lane).tolist())
+        taken = set(lane)
+        main = [e for e in g.sort_values(score_col, ascending=False, kind="mergesort")["event"] if e not in taken]
+        out[d] = main[:per_drug - len(lane)] + lane
+    return out

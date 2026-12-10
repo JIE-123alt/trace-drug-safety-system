@@ -133,18 +133,27 @@ def cmd_learned(args, paths):
     table = evaluate.compare_methods(cand, _score_cols(cand))
     # Coverage split by whether the harm's term was already on some EU label
     # by the cutoff: "new kind of term" harms are the discoveries that matter.
-    from .anatomy import labelled_events
+    from .anatomy import labelled_events, list_coverage
     known_term = cand["event"].isin(labelled_events(ref, cutoff))
+    cand["new_kind_term"] = ~known_term
     coverage = pd.concat([_coverage_table(cand.assign(label=cand["label"] * m)).assign(positives_scope=name)
                           for name, m in [("all", 1), ("term already on some label", known_term.astype(int)),
                                           ("new kind of term", (~known_term).astype(int))]
                           if (cand["label"] * m).sum() > 0], ignore_index=True)
     calib = {n: evaluate.calibration(cand[n].to_numpy(), cand["label"].to_numpy()) for n in scores}
+    # Two-lane shortlists: 20 per drug, the last m slots kept for the top
+    # EB05 events whose term was on no label yet (agent.shortlist).
+    from . import agent as ag
+    lanes = pd.DataFrame([{"shortlist": f"{sc} top 20" + (f", last {m} = new-kind lane" if m else ""),
+                           "score": sc, "new_kind_lane": m,
+                           **list_coverage(cand, ag.shortlist(cand, 20, sc, new_kind_lane=m))}
+                          for sc, ms in [("eb05", [0]), ("learned", [0, 3, 5, 10])] for m in ms])
     out.mkdir(parents=True, exist_ok=True)
     cand.to_parquet(out / "scored_candidates.parquet", index=False)
     keys.to_parquet(out / "drug_keys.parquet", index=False)
     table.to_csv(out / "metrics.csv", index=False)
     coverage.to_csv(out / "shortlist_coverage.csv", index=False)
+    lanes.to_csv(out / "two_lane_shortlists.csv", index=False)
     (out / "model.json").write_text(json.dumps({n: m.as_dict() for n, m in models.items()}, indent=2))
     (out / "audit.json").write_text(json.dumps({
         "cutoff": str(cutoff.date()), "level": "pt", "horizon_years": args.horizon, "split": args.split,
@@ -156,6 +165,7 @@ def cmd_learned(args, paths):
         print(pd.Series(model.as_dict()["coef_per_sd"]).round(3).to_string())
         print(table.to_string(index=False))
         print(coverage.to_string(index=False))
+        print(lanes.to_string(index=False))
     print(f"Saved to {out}")
 
 
@@ -414,7 +424,12 @@ def cmd_agent(args, paths):
     cand = pd.read_parquet(base / "scored_candidates.parquet")
     if args.shortlist_score not in cand:
         raise SystemExit(f"{base.name} has no '{args.shortlist_score}' column; for 'learned' use a learned_... folder")
-    lists = ag.shortlist(cand, per_drug=args.per_drug, score_col=args.shortlist_score)
+    if args.new_kind_lane and "new_kind_term" not in cand:
+        from .anatomy import labelled_events
+        ref_nk, _ = _load_reference(paths, "pt")
+        cand["new_kind_term"] = ~cand["event"].isin(labelled_events(ref_nk, cutoff))
+    lists = ag.shortlist(cand, per_drug=args.per_drug, score_col=args.shortlist_score,
+                         new_kind_lane=args.new_kind_lane)
     drugs = sorted(lists)[: args.max_drugs] if args.max_drugs else sorted(lists)
     n_events = sum(len(lists[d]) for d in drugs)
     modes = ["no_data", "full"] if args.mode == "both" else [args.mode]
@@ -438,7 +453,8 @@ def cmd_agent(args, paths):
         literature = lambda d, e: pubmed.search(d, e, str(cutoff.date()))
     backend = ag.EvidenceBackend(cand, label, lookup, literature)
     run_dir = base / (f"agent_{args.model}_{args.effort}{'_lit' if args.literature else ''}"
-                      + ("" if args.shortlist_score == "eb05" else f"_sl-{args.shortlist_score}"))
+                      + ("" if args.shortlist_score == "eb05" else f"_sl-{args.shortlist_score}")
+                      + (f"_lane{args.new_kind_lane}" if args.new_kind_lane else ""))
     run_dir.mkdir(exist_ok=True)
     done = set()
     if (run_dir / "results.jsonl").exists():
@@ -526,6 +542,8 @@ def main(argv=None):
     g.add_argument("--per-drug", type=int, default=20, help="events per drug on the shortlist")
     g.add_argument("--shortlist-score", default="eb05",
                    help="column that picks each drug's shortlist: eb05, or learned for a learned_... folder")
+    g.add_argument("--new-kind-lane", type=int, default=0,
+                   help="keep this many of each drug's slots for the top EB05 events whose term was on no EU label yet")
     g.add_argument("--max-drugs", type=int, default=5, help="0 for all; start small, every drug costs money")
     g.add_argument("--literature", action="store_true", help="give the agent PubMed search capped at the cutoff")
     g.add_argument("--dry-run", action="store_true")

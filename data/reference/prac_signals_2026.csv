@@ -1,0 +1,80 @@
+# EMA PRAC recommendations on safety signals, meetings after the model's
+# training cutoff (June 2026). One row per substance x event.
+# Sources: "PRAC recommendations on signals adopted at the ... PRAC meeting",
+#   8-11 June 2026 (EMA/PRAC/124080/2026, published 2026-07-06)
+#   6-9 July 2026 (EMA/PRAC/155652/2026, published 2026-08-03)
+#   31 August-3 September 2026 (EMA/PRAC/183502/2026, published 2026-09-28)
+# https://www.ema.europa.eu/en/human-regulatory-overview/post-authorisation/pharmacovigilance-post-authorisation/signal-management/prac-recommendations-safety-signals
+# tier: pi_update = PRAC recommended adding the harm to the product information
+#   (the confirmed positives); assessment = validated signal sent for
+#   supplementary data or PSUR assessment (regulator thought it worth
+#   investigating, not confirmed); routine = no specific action.
+# Not entered: valproate paternal exposure (exposure route, not a reaction);
+#   cefpodoxime-PPI and lithium-GLP-1 interactions (two drugs); oseltamivir and
+#   zanamivir in critically ill patients (population, not a reaction).
+# Rows were entered from a reading of the published PDFs and are NOT yet
+# checked line by line (checked=no). Run `python -m trace_pv.cli prac-parse`
+# on the downloaded PDFs to cross-check, and add later meetings the same way.
+# event_pt is our provisional MedDRA preferred term.
+meeting,adoption_date,publication_date,epitt,substance,event_text,event_pt,tier,checked
+2026-06,2026-06-11,2026-07-06,20237,darolutamide,Angioedema,Angioedema,pi_update,no
+2026-06,2026-06-11,2026-07-06,20256,gemcitabine,Drug reaction with eosinophilia and systemic symptoms (DRESS),Drug reaction with eosinophilia and systemic symptoms,pi_update,no
+2026-06,2026-06-11,2026-07-06,20229,iobitridol,Fixed drug eruption,Fixed eruption,pi_update,no
+2026-06,2026-06-11,2026-07-06,20229,iodixanol,Fixed drug eruption,Fixed eruption,pi_update,no
+2026-06,2026-06-11,2026-07-06,20229,iohexol,Fixed drug eruption,Fixed eruption,pi_update,no
+2026-06,2026-06-11,2026-07-06,20229,iomeprol,Fixed drug eruption,Fixed eruption,pi_update,no
+2026-06,2026-06-11,2026-07-06,20229,iopamidol,Fixed drug eruption,Fixed eruption,pi_update,no
+2026-06,2026-06-11,2026-07-06,20229,iopromide,Fixed drug eruption,Fixed eruption,pi_update,no
+2026-06,2026-06-11,2026-07-06,20229,ioversol,Fixed drug eruption,Fixed eruption,pi_update,no
+2026-06,2026-06-11,2026-07-06,20229,ioxitalamic acid,Fixed drug eruption,Fixed eruption,pi_update,no
+2026-06,2026-06-11,2026-07-06,20236,zolbetuximab,Protein-losing gastroenteropathy,Protein-losing gastroenteropathy,pi_update,no
+2026-06,2026-06-11,2026-07-06,20236,zolbetuximab,Gastritis,Gastritis,pi_update,no
+2026-06,2026-06-11,2026-07-06,20271,abemaciclib,Progressive multifocal leukoencephalopathy,Progressive multifocal leukoencephalopathy,assessment,no
+2026-06,2026-06-11,2026-07-06,20271,palbociclib,Progressive multifocal leukoencephalopathy,Progressive multifocal leukoencephalopathy,assessment,no
+2026-06,2026-06-11,2026-07-06,20271,ribociclib,Progressive multifocal leukoencephalopathy,Progressive multifocal leukoencephalopathy,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,atezolizumab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,avelumab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,cemiplimab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,dostarlimab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,durvalumab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,ipilimumab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,nivolumab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,nivolumab / relatlimab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,pembrolizumab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,retifanlimab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,serplulimab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,sugemalimab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,tislelizumab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,toripalimab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20279,tremelimumab,Acquired haemophilia,Acquired haemophilia,assessment,no
+2026-06,2026-06-11,2026-07-06,20278,belzutifan,Retinal oedema,Retinal oedema,assessment,no
+2026-06,2026-06-11,2026-07-06,20281,luspatercept,Ventilation perfusion mismatch,Ventilation perfusion mismatch,assessment,no
+2026-06,2026-06-11,2026-07-06,20284,osimertinib,Pulmonary alveolar haemorrhage,Pulmonary alveolar haemorrhage,assessment,no
+2026-06,2026-06-11,2026-07-06,20234,vortioxetine,Acute pancreatitis,Pancreatitis acute,routine,no
+2026-07,2026-07-09,2026-08-03,20167,desogestrel,Meningioma,Meningioma,pi_update,no
+2026-07,2026-07-09,2026-08-03,20167,etonogestrel,Meningioma,Meningioma,pi_update,no
+2026-07,2026-07-09,2026-08-03,20251,levonorgestrel,Increased risk of ectopic pregnancy (13.5 mg intrauterine device; warning text only),Ectopic pregnancy,pi_update,no
+2026-07,2026-07-09,2026-08-03,20291,atogepant,Insomnia,Insomnia,assessment,no
+2026-07,2026-07-09,2026-08-03,20292,atogepant,Raynaud's phenomenon,Raynaud's phenomenon,assessment,no
+2026-07,2026-07-09,2026-08-03,20292,eptinezumab,Raynaud's phenomenon,Raynaud's phenomenon,assessment,no
+2026-07,2026-07-09,2026-08-03,20292,erenumab,Raynaud's phenomenon,Raynaud's phenomenon,assessment,no
+2026-07,2026-07-09,2026-08-03,20292,fremanezumab,Raynaud's phenomenon,Raynaud's phenomenon,assessment,no
+2026-07,2026-07-09,2026-08-03,20292,galcanezumab,Raynaud's phenomenon,Raynaud's phenomenon,assessment,no
+2026-07,2026-07-09,2026-08-03,20292,rimegepant,Raynaud's phenomenon,Raynaud's phenomenon,assessment,no
+2026-07,2026-07-09,2026-08-03,20290,sacituzumab govitecan,Interstitial lung disease,Interstitial lung disease,assessment,no
+2026-07,2026-07-09,2026-08-03,20289,selpercatinib,Lymphangiectasia intestinal,Lymphangiectasia intestinal,assessment,no
+2026-07,2026-07-09,2026-08-03,20285,sevoflurane,Acute encephalopathy in carriers of mtDNA variant m.11232T>C,Encephalopathy,assessment,no
+2026-07,2026-07-09,2026-08-03,20230,venlafaxine,Cardiotoxicity,Cardiotoxicity,routine,no
+2026-09,2026-09-03,2026-09-28,20223,oxacillin,Drug reaction with eosinophilia and systemic symptoms (DRESS),Drug reaction with eosinophilia and systemic symptoms,pi_update,no
+2026-09,2026-09-03,2026-09-28,20310,acitretin,Erectile dysfunction,Erectile dysfunction,assessment,no
+2026-09,2026-09-03,2026-09-28,18649,adalimumab,IgA nephropathy,IgA nephropathy,assessment,no
+2026-09,2026-09-03,2026-09-28,18649,certolizumab pegol,IgA nephropathy,IgA nephropathy,assessment,no
+2026-09,2026-09-03,2026-09-28,18649,etanercept,IgA nephropathy,IgA nephropathy,assessment,no
+2026-09,2026-09-03,2026-09-28,18649,golimumab,IgA nephropathy,IgA nephropathy,assessment,no
+2026-09,2026-09-03,2026-09-28,18649,infliximab,IgA nephropathy,IgA nephropathy,assessment,no
+2026-09,2026-09-03,2026-09-28,20308,anakinra,Fulminant hepatitis,Hepatitis fulminant,assessment,no
+2026-09,2026-09-03,2026-09-28,20304,deucravacitinib,Pemphigoid,Pemphigoid,assessment,no
+2026-09,2026-09-03,2026-09-28,17778,fentanyl,Accidental exposure (transdermal patches),Accidental exposure to product,assessment,no
+2026-09,2026-09-03,2026-09-28,20307,gefitinib,Pulmonary alveolar haemorrhage,Pulmonary alveolar haemorrhage,assessment,no
+2026-09,2026-09-03,2026-09-28,20297,idarucizumab,Disseminated intravascular coagulation,Disseminated intravascular coagulation,assessment,no
+2026-09,2026-09-03,2026-09-28,20296,lazertinib,Colitis,Colitis,assessment,no

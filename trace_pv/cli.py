@@ -20,6 +20,8 @@ from . import aems, disproportionality, evaluate, events, reference
 from .config import default_paths
 from .drugnames import load_aliases
 
+REFERENCE_DIR = Path(__file__).resolve().parent.parent / "data" / "reference"
+
 
 def cmd_download(args, paths):
     for q in aems.quarter_range(args.start, args.end):
@@ -98,7 +100,7 @@ def cmd_rolling(args, paths):
 def cmd_madrac(args, paths):
     from . import madrac
     from .counts import build_drug_key_table
-    here = Path(__file__).resolve().parent.parent / "data" / "reference"
+    here = REFERENCE_DIR
     files = {"signals": ["madrac_2024_signals.csv"], "issues": ["madrac_2024_safety_issues.csv"],
              "both": ["madrac_2024_signals.csv", "madrac_2024_safety_issues.csv"]}[args.list]
     items = pd.concat([madrac.load_items(here / f) for f in files], ignore_index=True)
@@ -114,6 +116,75 @@ def cmd_madrac(args, paths):
                         "eb_signal", "eb05_rank_within_drug", "on_agent_shortlist", "eu_label_status"] if c in out]
     print(out[cols].to_string(index=False))
     print(f"Saved to {dest}")
+
+
+def cmd_postcutoff(args, paths):
+    """RQ3 memory-proof test: PRAC recommendations adopted after the model's
+    training cutoff, scored from reports received before `--cutoff`."""
+    from . import agent as ag
+    from . import prac
+    from .counts import build_drug_key_table, report_counts
+    cutoff = pd.Timestamp(args.cutoff)
+    tiers = tuple(t.strip() for t in args.tiers.split(",") if t.strip())
+    key = prac.load_prac(Path(args.key) if args.key else REFERENCE_DIR / "prac_signals_2026.csv", tiers)
+    later = key[key["adoption_date"] > cutoff]
+    if later.empty:
+        raise SystemExit(f"No PRAC items adopted after {cutoff.date()}; pick an earlier cutoff")
+    quarters = sorted((aems.Quarter.parse(f.stem) for f in (paths.interim / "demo").glob("*.parquet")),
+                      key=lambda q: (q.year, q.q))
+    if not quarters:
+        raise SystemExit("No ingested AEMS quarters; run download and ingest first")
+    last = pd.Timestamp(quarters[-1].end_date)
+    if last < cutoff - pd.Timedelta(days=92):
+        print(f"WARNING: newest ingested quarter is {quarters[-1]} (ends {last.date()}), well before the "
+              f"cutoff {cutoff.date()}. The test will use stale reports; download up to the cutoff quarter.")
+    eu = None
+    vocab = set(later["drug_key"])
+    if (paths.reference / "eu_pairs.parquet").exists():
+        eu, _ = _load_reference(paths, "pt")
+        vocab |= set(eu["drug_key"])  # a wider drug set gives the EBGM prior more to learn from
+    con = duckdb.connect()
+    keys = build_drug_key_table(paths.interim, vocab, load_aliases(args.aliases), con)
+    counts = report_counts(paths.interim, cutoff.strftime("%Y%m%d"), keys, None, target_drugs=vocab, con=con)
+    scored, prior = disproportionality.score_all(counts)
+    end = pd.Timestamp(args.end) if args.end else None
+    frame, audit = prac.build_frame(scored, key, cutoff, eu, end)
+    cols = {m: c for m, (c, _) in disproportionality.SCORE_COLUMNS.items()}
+    ks = (10, 20, 50, 100)
+    table = pd.concat([evaluate.compare_methods(g, cols, ks).assign(drugs=name)
+                       for name, g in [("all", frame), ("on_eu_dataset", frame[frame["on_eu_dataset"]]),
+                                       ("not_on_eu_dataset", frame[~frame["on_eu_dataset"]])]
+                       if g["label"].sum() > 0], ignore_index=True)
+    ranks = prac.per_target_ranks(frame, cols)
+    lists = ag.shortlist(frame, per_drug=args.per_drug)
+    if not ranks.empty:
+        ranks["on_agent_shortlist"] = [e in lists.get(d, []) for d, e in zip(ranks["drug_key"], ranks["event"])]
+    window_end = pd.Timestamp(audit["window_end"]) if audit["window_end"] else cutoff
+    horizon = round((window_end - cutoff).days / 365.25, 2)
+    out = paths.processed / f"postcutoff_{cutoff.date()}_{'+'.join(tiers)}"
+    out.mkdir(parents=True, exist_ok=True)
+    frame.to_parquet(out / "scored_candidates.parquet", index=False)
+    keys.to_parquet(out / "drug_keys.parquet", index=False)
+    table.to_csv(out / "metrics.csv", index=False)
+    ranks.to_csv(out / "target_ranks.csv", index=False)
+    (out / "audit.json").write_text(json.dumps({
+        "test_set": "post-cutoff PRAC", "tiers": list(tiers), "horizon_years": horizon,
+        "mgps_prior": prior.as_dict(), **audit}, indent=2, default=str))
+    print(json.dumps(audit, indent=2, default=str))
+    print(table.to_string(index=False))
+    print(ranks.to_string(index=False))
+    print(f"Saved to {out}. Run the agent on it with: agent --base {out.name}")
+
+
+def cmd_prac_parse(args, paths):
+    from . import prac
+    parsed = pd.concat([prac.parse_pdf(Path(f)) for f in args.pdfs], ignore_index=True)
+    key = prac.load_prac(Path(args.key) if args.key else REFERENCE_DIR / "prac_signals_2026.csv")
+    check = prac.cross_check(parsed, key)
+    dest = paths.processed / "prac_parse_check.csv"
+    check.to_csv(dest, index=False)
+    print(check.to_string(index=False))
+    print(f"{len(parsed)} Section 1 items parsed; saved to {dest}")
 
 
 def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, level):
@@ -141,6 +212,15 @@ def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, l
         report[f"{mode}_abstention"] = evaluate.abstention_effect(m["label"].to_numpy(), m["abstain"].eq(True).to_numpy())
         evaluate.reliability_table(ans["confidence"].to_numpy(), ans["label"].to_numpy()).to_csv(
             run_dir / f"reliability_{mode}.csv", index=False)
+    if "epitt" in reviewed:  # post-cutoff PRAC set: where did each confirmed harm land?
+        from . import prac
+        for mode, g in a.groupby("mode"):
+            m = reviewed.merge(g[["drug_key", "event", "agent_score"]], on=["drug_key", "event"], how="left")
+            m["agent_score"] = m["agent_score"].fillna(-3.0)
+            prac.per_target_ranks(m, {"eb05": "eb05", "agent": "agent_score"}).to_csv(
+                run_dir / f"target_ranks_{mode}.csv", index=False)
+        report["targets_reviewed"] = int(reviewed["label"].sum())
+        report["targets_in_test_set"] = int(cand["label"].sum())
     rows.append({"method": "eb05_same_shortlist", "not_returned": 0,
                  **evaluate.ranking_metrics(reviewed["label"].to_numpy(), reviewed["eb05"].to_numpy())})
     table = pd.DataFrame(rows)
@@ -153,10 +233,19 @@ def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, l
 def cmd_agent(args, paths):
     from . import agent as ag
     from .counts import case_ids_for_pair
-    cutoff = pd.Timestamp(args.cutoff)
-    base = paths.processed / f"baselines_{cutoff.date()}_{args.level}_h{args.horizon:g}"
-    if not base.exists():
-        raise SystemExit(f"Run the baselines command first: {base} is missing")
+    if args.base:
+        base = paths.processed / args.base
+        if not base.exists():
+            raise SystemExit(f"{base} is missing")
+        meta = json.loads((base / "audit.json").read_text())
+        cutoff, args.horizon = pd.Timestamp(meta["cutoff"]), float(meta["horizon_years"])
+    elif args.cutoff:
+        cutoff = pd.Timestamp(args.cutoff)
+        base = paths.processed / f"baselines_{cutoff.date()}_{args.level}_h{args.horizon:g}"
+        if not base.exists():
+            raise SystemExit(f"Run the baselines command first: {base} is missing")
+    else:
+        raise SystemExit("Give --cutoff (EU test set) or --base (for example a postcutoff_... folder)")
     cand = pd.read_parquet(base / "scored_candidates.parquet")
     lists = ag.shortlist(cand, per_drug=args.per_drug)
     drugs = sorted(lists)[: args.max_drugs] if args.max_drugs else sorted(lists)
@@ -167,8 +256,11 @@ def cmd_agent(args, paths):
         # Rough planning numbers only; measure real usage on a 5-drug pilot first.
         print("Dry run: no API calls made. Pilot with --max-drugs 5 and read report.json tokens before scaling up.")
         return
-    ref, _ = _load_reference(paths, args.level)
-    label = ref[(ref["date_added"] <= cutoff)][["drug_key", "event", "date_added"]]
+    if (paths.reference / "eu_pairs.parquet").exists():
+        ref, _ = _load_reference(paths, args.level)
+        label = ref[(ref["date_added"] <= cutoff)][["drug_key", "event", "date_added"]]
+    else:
+        label = pd.DataFrame(columns=["drug_key", "event", "date_added"])
     keys = pd.read_parquet(base / "drug_keys.parquet")
     con = duckdb.connect()
     lookup = lambda d, e: case_ids_for_pair(paths.interim, cutoff.strftime("%Y%m%d"), keys, d, e, con=con)
@@ -221,8 +313,19 @@ def main(argv=None):
     md = sub.add_parser("madrac", help="RQ4: score MADRAC 2024 items using only data from before each was endorsed")
     md.add_argument("--list", default="signals", choices=["signals", "issues", "both"])
     md.add_argument("--aliases", default=None)
+    pc = sub.add_parser("postcutoff", help="RQ3: memory-proof test on PRAC recommendations adopted after the model cutoff")
+    pc.add_argument("--cutoff", default="2026-03-31", help="last report date used; before the first PRAC meeting in the key")
+    pc.add_argument("--end", default=None, help="last adoption date that counts (default: all entered meetings)")
+    pc.add_argument("--tiers", default="pi_update", help="comma list: pi_update, assessment, routine")
+    pc.add_argument("--key", default=None, help="answer-key CSV (default data/reference/prac_signals_2026.csv)")
+    pc.add_argument("--per-drug", type=int, default=20)
+    pc.add_argument("--aliases", default=None)
+    pp = sub.add_parser("prac-parse", help="parse PRAC signal PDFs and cross-check them against the answer key")
+    pp.add_argument("pdfs", nargs="+")
+    pp.add_argument("--key", default=None)
     g = sub.add_parser("agent", help="run TRACE (and its no-data control) on the baseline shortlist")
-    g.add_argument("--cutoff", required=True)
+    g.add_argument("--cutoff", default=None, help="EU test set: the baselines cutoff")
+    g.add_argument("--base", default=None, help="or a folder under data/processed, e.g. postcutoff_2026-03-31_pi_update")
     g.add_argument("--horizon", type=float, default=2.0)
     g.add_argument("--level", default="pt", choices=events.LEVELS)
     g.add_argument("--model", default="claude-opus-5-5")
@@ -235,7 +338,8 @@ def main(argv=None):
     args = p.parse_args(argv)
     paths = default_paths().ensure()
     {"download": cmd_download, "ingest": cmd_ingest, "reference": cmd_reference,
-     "baselines": cmd_baselines, "rolling": cmd_rolling, "madrac": cmd_madrac, "agent": cmd_agent}[args.cmd](args, paths)
+     "baselines": cmd_baselines, "rolling": cmd_rolling, "madrac": cmd_madrac, "postcutoff": cmd_postcutoff,
+     "prac-parse": cmd_prac_parse, "agent": cmd_agent}[args.cmd](args, paths)
 
 
 if __name__ == "__main__":

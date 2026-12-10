@@ -1,0 +1,70 @@
+"""The learned ranker's model and command (training only on synthetic data)."""
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from trace_pv import cli, learned
+
+
+def test_logistic_fit_recovers_known_effects_and_is_calibrated():
+    rng = np.random.default_rng(0)
+    n = 40_000
+    X = pd.DataFrame({"x1": rng.normal(size=n), "x2": rng.normal(2, 3, size=n), "x3": rng.normal(size=n)})
+    eta = -4 + 1.2 * X["x1"] - 0.5 * (X["x2"] - 2) / 3
+    y = rng.random(n) < 1 / (1 + np.exp(-eta))
+    model = learned.fit(X, y.astype(int), l2=1.0)
+    c = dict(zip(model.features, model.coef))
+    assert c["x1"] == pytest.approx(1.2, abs=0.15)
+    assert c["x2"] == pytest.approx(-0.5, abs=0.15)
+    assert abs(c["x3"]) < 0.15
+    p = model.predict(X)
+    assert p.mean() == pytest.approx(y.mean(), rel=0.05)
+    # missing values fall back to the training mean, i.e. a standardised 0
+    Xm = X.head(3).copy()
+    Xm.loc[:, "x2"] = np.nan
+    expected = learned.special.expit(model.intercept + model.coef[0] * (Xm["x1"] - model.mean[0]) / model.scale[0]
+                                      + model.coef[2] * (Xm["x3"] - model.mean[2]) / model.scale[2])
+    assert np.allclose(model.predict(Xm), expected)
+    d = model.as_dict()
+    assert set(d["coef_per_sd"]) == {"x1", "x2", "x3"} and d["converged"]
+
+
+def fake_reference(path):
+    rows = [
+        ("Lipitor", "Clinical Trial (Baseline)", "2000-01-01", "atorvastatin calcium", "Myalgia"),
+        ("Lipitor", "Post-Approval Discovery", "2020-05-01", "atorvastatin", "Nausea"),          # training outcome
+        ("Lipitor", "Post-Approval Discovery", "2020-08-01", "atorvastatin", "Erectile dysfunction"),
+        ("Aldactone", "Clinical Trial (Baseline)", "2001-01-01", "spironolactone", "Hyperkalaemia"),
+        ("Aldactone", "Post-Approval Discovery", "2020-09-01", "spironolactone", "Acute kidney injury"),
+    ]
+    df = pd.DataFrame(rows, columns=["Brand_Name", "Source", "Date Added", "inn", "MedDRA_PT_Term"])
+    for col in ["Reference Date", "MedDRA_HLT_Term", "MedDRA_HLGT_Term", "MedDRA_Match_Method", "ATC_Level_5_Code"]:
+        df[col] = None
+    df["MedDRA_SOC_Term"] = "x"
+    df.to_pickle(path)
+
+
+def test_learned_command(tiny_aems, monkeypatch):
+    monkeypatch.setenv("TRACE_DATA", str(tiny_aems))
+    cli.main(["ingest"])
+    fake_reference(tiny_aems / "ref.pkl")
+    cli.main(["reference", "--eu", str(tiny_aems / "ref.pkl")])
+    with pytest.raises(SystemExit):  # outcomes would run past the cutoff it is used at
+        cli.main(["learned", "--train-cutoff", "2020-03-31", "--cutoff", "2020-06-30", "--horizon", "0.5"])
+    args = ["learned", "--train-cutoff", "2020-03-31", "--cutoff", "2020-06-30", "--horizon", "0.25"]
+    cli.main(args)
+    out = tiny_aems / "processed" / "learned_validation_2020-03-31_2020-06-30_pt_h0.25"
+    metrics = pd.read_csv(out / "metrics.csv")
+    assert "learned" in set(metrics["method"])
+    assert "learned" in set(pd.read_csv(out / "shortlist_coverage.csv")["method"])
+    audit = json.loads((out / "audit.json").read_text())
+    assert audit["split"] == "validation" and audit["train"]["positives"] == 1  # atorvastatin-nausea
+    assert set(json.loads((out / "model.json").read_text())["coef_per_sd"]) == set(learned.FEATURES)
+    cand = pd.read_parquet(out / "scored_candidates.parquet")
+    assert cand["learned"].between(0, 1).all()
+    cli.main(args)  # validation can be rerun
+    cli.main(args + ["--split", "test"])
+    with pytest.raises(SystemExit):  # a held-out set is scored once
+        cli.main(args + ["--split", "test"])

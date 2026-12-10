@@ -32,10 +32,16 @@ def _known_effects(args, paths):
     return known, audit
 
 
+def _score_cols(frame: pd.DataFrame) -> dict[str, str]:
+    cols = {m: c for m, (c, _) in disproportionality.SCORE_COLUMNS.items()}
+    if "learned" in frame:
+        cols["learned"] = "learned"
+    return cols
+
+
 def _coverage_table(frame: pd.DataFrame) -> pd.DataFrame:
     from .known_effects import shortlist_coverage
-    rows = [{"method": m, **shortlist_coverage(frame, col)}
-            for m, (col, _) in disproportionality.SCORE_COLUMNS.items()]
+    rows = [{"method": m, **shortlist_coverage(frame, col)} for m, col in _score_cols(frame).items()]
     return pd.DataFrame(rows)
 
 
@@ -89,6 +95,56 @@ def cmd_anatomy(args, paths):
         print(summary.head(25).to_string(index=False))
         print(top.head(30).to_string(index=False))
         print(cov.to_string(index=False))
+
+
+def cmd_learned(args, paths):
+    """Learned shortlist ranker on the EU set: trained at --train-cutoff with
+    outcomes that end by --cutoff, then scored at --cutoff like baselines.
+    --split validation can be rerun while developing. --split test is for the
+    one final look (see ml_pipeline/PIPELINE.md) and refuses to overwrite."""
+    from . import learned
+    from .counts import build_drug_key_table, report_counts_panel
+    cutoff, t0 = pd.Timestamp(args.cutoff), pd.Timestamp(args.train_cutoff)
+    out = paths.processed / f"learned_{args.split}_{t0.date()}_{cutoff.date()}_pt_h{args.horizon:g}"
+    if args.split == "test" and out.exists():
+        raise SystemExit(f"{out} already exists: a held-out set is scored once. Delete it only if that run "
+                         "was broken, and say so in the write-up.")
+    ref, _ = _load_reference(paths, "pt")
+    vocab = set(ref["drug_key"])
+    con = duckdb.connect()
+    keys = build_drug_key_table(paths.interim, vocab, load_aliases(args.aliases), con)
+    cuts = {t0.strftime("%Y%m%d"): None, cutoff.strftime("%Y%m%d"): None}
+    for cut, counts in report_counts_panel(paths.interim, list(cuts), keys, None, target_drugs=vocab, con=con):
+        cuts[cut] = counts
+    scored_t0, prior_t0 = disproportionality.score_all(cuts[t0.strftime("%Y%m%d")], sensitivity=False)
+    scored, prior = disproportionality.score_all(cuts[cutoff.strftime("%Y%m%d")])
+    try:
+        train, train_audit = learned.train_frame(scored_t0, ref, t0, args.horizon, cutoff)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    frame = evaluate.build_eval_frame(scored, ref, cutoff, args.horizon)
+    cand, audit = frame.candidates, dict(frame.audit)
+    cand["learned"], model = learned.train_and_score(train, t0, cand, cutoff, ref, args.l2)
+    table = evaluate.compare_methods(cand, _score_cols(cand))
+    coverage = _coverage_table(cand)
+    calib = evaluate.calibration(cand["learned"].to_numpy(), cand["label"].to_numpy())
+    out.mkdir(parents=True, exist_ok=True)
+    cand.to_parquet(out / "scored_candidates.parquet", index=False)
+    keys.to_parquet(out / "drug_keys.parquet", index=False)
+    table.to_csv(out / "metrics.csv", index=False)
+    coverage.to_csv(out / "shortlist_coverage.csv", index=False)
+    (out / "model.json").write_text(json.dumps(model.as_dict(), indent=2))
+    (out / "audit.json").write_text(json.dumps({
+        "cutoff": str(cutoff.date()), "level": "pt", "horizon_years": args.horizon, "split": args.split,
+        "train": train_audit, "learned_calibration": calib,
+        "mgps_prior": prior.as_dict(), "mgps_prior_train": prior_t0.as_dict(), **audit}, indent=2, default=str))
+    with pd.option_context("display.width", 250, "display.max_columns", 30):
+        print(json.dumps({"train": train_audit, "evaluated": audit, "learned_calibration": calib},
+                         indent=2, default=str))
+        print(pd.Series(model.as_dict()["coef_per_sd"]).round(3).to_string())
+        print(table.to_string(index=False))
+        print(coverage.to_string(index=False))
+    print(f"Saved to {out}")
 
 
 def cmd_download(args, paths):
@@ -422,6 +478,14 @@ def main(argv=None):
     pc.add_argument("--known", default=None, choices=["sider"], help="also remove effects already on other labels")
     cv = sub.add_parser("coverage", help="how many positives reach each drug's top 20/50/100, for a results folder")
     cv.add_argument("--base", required=True, help="folder under data/processed, e.g. postcutoff_2026-03-31_pi_update")
+    lr = sub.add_parser("learned", help="learned shortlist ranker: train at an earlier cutoff, score like baselines")
+    lr.add_argument("--train-cutoff", required=True, help="e.g. 2018-12-31; plus --horizon must end by --cutoff")
+    lr.add_argument("--cutoff", required=True, help="cutoff to score, e.g. 2020-12-31 (validation)")
+    lr.add_argument("--split", choices=["validation", "test"], default="validation",
+                    help="test = the one final look; refuses to overwrite an earlier test run")
+    lr.add_argument("--horizon", type=float, default=2.0)
+    lr.add_argument("--l2", type=float, default=1.0)
+    lr.add_argument("--aliases", default=None)
     an = sub.add_parser("anatomy", help="what fills each drug's shortlist; coverage if only ever-labelled terms count")
     an.add_argument("--base", required=True, help="folder under data/processed with scored_candidates.parquet")
     an.add_argument("--k", type=int, default=20)
@@ -449,7 +513,8 @@ def main(argv=None):
     {"download": cmd_download, "ingest": cmd_ingest, "reference": cmd_reference,
      "baselines": cmd_baselines, "rolling": cmd_rolling, "madrac": cmd_madrac, "postcutoff": cmd_postcutoff,
      "prac-parse": cmd_prac_parse, "known-effects": cmd_known_effects,
-     "coverage": cmd_coverage, "anatomy": cmd_anatomy, "agent": cmd_agent}[args.cmd](args, paths)
+     "coverage": cmd_coverage, "anatomy": cmd_anatomy, "learned": cmd_learned,
+     "agent": cmd_agent}[args.cmd](args, paths)
 
 
 if __name__ == "__main__":

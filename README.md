@@ -19,13 +19,14 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | Post-cutoff answer key: EMA PRAC recommendations adopted June–October 2026, after the model's training cutoff (20 drug-harm pairs with a recommended label update, 52 pairs sent for further assessment) | `data/reference/prac_signals_2026.csv` | Entered from the published PDFs; Section 1 cross-checked with the parser on the real PDFs |
 | RQ3 memory-proof test on that key, per-harm ranks, and a PDF parser to cross-check and extend it | `trace_pv/prac.py` | Tested on synthetic quarters and synthetic PDF text |
 | Known-effects filter: clears side effects already on other labels by 2015 (SIDER 4.1) off the candidate list, and measures how many real harms reach each drug's top 20/50/100 | `trace_pv/known_effects.py` | Tested; loaded on the real SIDER files (140,677 pairs, 1,344 drugs) |
+| Learned shortlist ranker (logistic regression on disproportionality and label history, time-split training, leakage checks) | `trace_pv/learned.py` | Tested on synthetic data; not yet run on real data |
 | Shortlist anatomy: which terms take each drug's top 20, and coverage if only terms already on some EU label by the cutoff are eligible | `trace_pv/anatomy.py` | Tested |
 | Rolling cutoffs: baselines at every quarter end, first-flag dates, lead time before the label date (RQ1) | `trace_pv/rolling.py` | Tested |
 | PubMed literature tool for the agent, limited to articles indexed by the cutoff, cached on disk | `trace_pv/literature.py` | Tested with a fake PubMed |
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 
-Run `python -m pytest` to check everything (76 tests, no data or API key needed).
+Run `python -m pytest` to check everything (78 tests, no data or API key needed).
 
 ## How the evaluation works
 
@@ -95,6 +96,13 @@ python -m trace_pv.cli madrac --list both --known sider
 # 7c. What fills each drug's shortlist, and coverage if only terms already on some EU
 #     label by the cutoff are eligible (uses label dates up to the cutoff only)
 python -m trace_pv.cli anatomy --base baselines_2020-12-31_pt_h2
+
+# 7d. Learned shortlist ranker: logistic regression on disproportionality plus label
+#     history, trained at an earlier cutoff (outcomes must end by the scored cutoff).
+#     Develop on the validation split only; the test splits are scored once, at the end,
+#     after sign-off (ml_pipeline/PIPELINE.md records the splits and sign-offs).
+python -m trace_pv.cli learned --train-cutoff 2018-12-31 --cutoff 2020-12-31            # validation
+# python -m trace_pv.cli learned --train-cutoff 2020-12-31 --cutoff 2022-12-31 --split test   # once, later
 
 # 8. Add a newer PRAC meeting: download its "PRAC recommendations on signals" PDF from
 #    https://www.ema.europa.eu/en/human-regulatory-overview/post-authorisation/pharmacovigilance-post-authorisation/signal-management/prac-recommendations-safety-signals

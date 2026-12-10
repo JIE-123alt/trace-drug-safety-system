@@ -159,3 +159,10 @@ def train_frame(scored: pd.DataFrame, reference: pd.DataFrame, train_cutoff: pd.
                          f"is used at; pick an earlier training cutoff or a shorter horizon")
     frame = build_eval_frame(scored, reference, train_cutoff, horizon_years, include_late_positives=True)
     return frame.candidates, dict(frame.audit, train_cutoff=str(train_cutoff.date()), outcomes_until=str(end.date()))
+
+
+def train_and_score(train: pd.DataFrame, train_cutoff, frame: pd.DataFrame, cutoff,
+                    reference: pd.DataFrame, l2: float = 1.0) -> tuple[np.ndarray, LogisticRanker]:
+    """Fit on the training rows, then score `frame` (candidates at `cutoff`)."""
+    model = fit(features(train, reference, train_cutoff), train["label"].to_numpy(), l2)
+    return model.predict(features(frame, reference, cutoff)), model

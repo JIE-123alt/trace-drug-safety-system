@@ -18,12 +18,13 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | RQ4 check: each MADRAC item scored on data from before it was endorsed | `trace_pv/madrac.py` | Tested on synthetic quarters |
 | Post-cutoff answer key: EMA PRAC recommendations adopted June–October 2026, after the model's training cutoff (20 drug-harm pairs with a recommended label update, 52 pairs sent for further assessment) | `data/reference/prac_signals_2026.csv` | Entered from the published PDFs; Section 1 cross-checked with the parser on the real PDFs |
 | RQ3 memory-proof test on that key, per-harm ranks, and a PDF parser to cross-check and extend it | `trace_pv/prac.py` | Tested on synthetic quarters and synthetic PDF text |
+| Known-effects filter: clears side effects already on other labels by 2015 (SIDER 4.1) off the candidate list, and measures how many real harms reach each drug's top 20/50/100 | `trace_pv/known_effects.py` | Tested; loaded on the real SIDER files (140,677 pairs, 1,344 drugs) |
 | Rolling cutoffs: baselines at every quarter end, first-flag dates, lead time before the label date (RQ1) | `trace_pv/rolling.py` | Tested |
 | PubMed literature tool for the agent, limited to articles indexed by the cutoff, cached on disk | `trace_pv/literature.py` | Tested with a fake PubMed |
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 
-Run `python -m pytest` to check everything (51 tests, no data or API key needed).
+Run `python -m pytest` to check everything (56 tests, no data or API key needed).
 
 ## How the evaluation works
 
@@ -78,6 +79,12 @@ python -m trace_pv.cli ingest
 python -m trace_pv.cli postcutoff --cutoff 2026-03-31
 python -m trace_pv.cli agent --base postcutoff_2026-03-31_pi_update --max-drugs 5
 
+# 7b. Known-effects filter: clear harms already on other labels (SIDER 4.1, frozen 2015) and compare
+python -m trace_pv.cli known-effects --download
+python -m trace_pv.cli coverage --base postcutoff_2026-03-31_pi_update            # without the filter
+python -m trace_pv.cli postcutoff --cutoff 2026-03-31 --known sider               # with it
+python -m trace_pv.cli madrac --list both --known sider
+
 # 8. Add a newer PRAC meeting: download its "PRAC recommendations on signals" PDF from
 #    https://www.ema.europa.eu/en/human-regulatory-overview/post-authorisation/pharmacovigilance-post-authorisation/signal-management/prac-recommendations-safety-signals
 #    then compare it with the CSV and add any "parsed only" rows by hand
@@ -100,4 +107,5 @@ The agent defaults to `claude-opus-5-5` at medium effort. Every drug is several 
 * 4,132 of 110,823 EU rows have no MedDRA term and 30 have an unreadable date; they are dropped and counted in `eu_audit.json`.
 * MedDRA: AEMS and the EU dataset both carry preferred-term text, so PT-level matching needs no licence. HLT/SOC grouping uses the hierarchy recorded in the EU dataset, which keeps one SOC per PT.
 * MADRAC: the NPRA 2024 report says 12 local signals were endorsed but names six, with no meeting date for each. They are scored at a conservative cutoff of 31 December 2023. The 26 meeting items have dates but mostly came from other regulators, so they test whether TRACE flags a harm before Malaysia acted, not before anyone knew.
+* Known-effects filter: SIDER 4.1 was frozen on 21 October 2015, so it cannot leak later knowledge, but it misses drugs approved after 2015, merges stereoisomers, shortens some names to their first word and uses US names (acetaminophen); add an alias file for those. A "confirmed" harm that SIDER already had is removed from the positives and listed in `audit.json` as known elsewhere, because it was not new.
 * Literature search uses the date PubMed indexed each article. A paper indexed before the cutoff can still have been revised later; PubMed keeps no history of abstract changes.

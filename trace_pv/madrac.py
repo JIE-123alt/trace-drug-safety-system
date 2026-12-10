@@ -38,8 +38,16 @@ def load_items(path: Path) -> pd.DataFrame:
 
 def check_items(items: pd.DataFrame, interim_dir: Path, drug_keys: pd.DataFrame,
                 eu_reference: pd.DataFrame | None = None, shortlist_size: int = 20,
-                con: duckdb.DuckDBPyConnection | None = None) -> pd.DataFrame:
+                con: duckdb.DuckDBPyConnection | None = None,
+                known: pd.DataFrame | None = None) -> pd.DataFrame:
+    """`known` (known_effects.load_sider) adds three columns: whether the
+    item itself was already on some label by its cutoff, and its EB05 rank
+    and shortlist status once every effect known at the cutoff (EU label or
+    `known`) is cleared off that drug's list."""
     con = con or duckdb.connect()
+    ref = None
+    if eu_reference is not None:
+        ref = eu_reference.rename(columns={"pt": "event"}) if "event" not in eu_reference else eu_reference
     rows = []
     for cutoff, group in items.groupby("cutoff"):
         drugs = set(group["drug_key"])
@@ -67,9 +75,21 @@ def check_items(items: pd.DataFrame, interim_dir: Path, drug_keys: pd.DataFrame,
                 "eb05_rank_within_drug": rank, "events_for_drug": len(drug_rows),
                 "on_agent_shortlist": rank <= shortlist_size and r["a"] >= 3,
             })
+            if known is not None:
+                k = known[known["known_since"] <= cutoff][["drug_key", "event"]]
+                if ref is not None:
+                    k = pd.concat([k, ref[ref["date_added"] <= cutoff][["drug_key", "event"]]])
+                k_events = set(k.loc[k["drug_key"] == it["drug_key"], "event"])
+                item_known = it["event"] in k_events
+                rest = drug_rows[~drug_rows["event"].isin(k_events)]
+                rank_u = int((rest["eb05"] > r["eb05"]).sum()) + 1
+                rows[-1].update({"known_elsewhere": item_known,
+                                 "eb05_rank_unknown_only": None if item_known else rank_u,
+                                 "events_unknown_only": len(rest),
+                                 "on_shortlist_after_known_filter": (not item_known) and rank_u <= shortlist_size
+                                 and r["a"] >= 3})
     out = pd.DataFrame(rows)
-    if eu_reference is not None and not out.empty:
-        ref = eu_reference.rename(columns={"pt": "event"}) if "event" not in eu_reference else eu_reference
+    if ref is not None and not out.empty:
         keys = items[["drug", "event", "drug_key"]].drop_duplicates()
         out = out.merge(keys, on=["drug", "event"], how="left").merge(
             ref[["drug_key", "event", "date_added"]], on=["drug_key", "event"], how="left")

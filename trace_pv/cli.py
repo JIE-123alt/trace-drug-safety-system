@@ -23,6 +23,46 @@ from .drugnames import load_aliases
 REFERENCE_DIR = Path(__file__).resolve().parent.parent / "data" / "reference"
 
 
+def _known_effects(args, paths):
+    """Known-effects table for --known, or None."""
+    if not getattr(args, "known", None):
+        return None, {}
+    from . import known_effects
+    known, audit = known_effects.load_sider(paths.reference / "sider", load_aliases(args.aliases))
+    return known, audit
+
+
+def _coverage_table(frame: pd.DataFrame) -> pd.DataFrame:
+    from .known_effects import shortlist_coverage
+    rows = [{"method": m, **shortlist_coverage(frame, col)}
+            for m, (col, _) in disproportionality.SCORE_COLUMNS.items()]
+    return pd.DataFrame(rows)
+
+
+def cmd_known_effects(args, paths):
+    from . import known_effects
+    folder = paths.reference / "sider"
+    if args.download:
+        for f in known_effects.download_sider(folder):
+            print("saved", f)
+    _, audit = known_effects.load_sider(folder, load_aliases(args.aliases))
+    print(json.dumps(audit, indent=2))
+
+
+def cmd_coverage(args, paths):
+    """Shortlist coverage for an existing results folder (no recomputation)."""
+    base = paths.processed / args.base
+    frame = pd.read_parquet(base / "scored_candidates.parquet")
+    groups = [("all", frame)]
+    if "on_eu_dataset" in frame:
+        groups += [("on_eu_dataset", frame[frame["on_eu_dataset"]]),
+                   ("not_on_eu_dataset", frame[~frame["on_eu_dataset"]])]
+    table = pd.concat([_coverage_table(g).assign(drugs=n) for n, g in groups if g["label"].sum() > 0],
+                      ignore_index=True)
+    table.to_csv(base / "shortlist_coverage.csv", index=False)
+    print(table.to_string(index=False))
+
+
 def cmd_download(args, paths):
     for q in aems.quarter_range(args.start, args.end):
         print(f"{q}: ", end="", flush=True)
@@ -70,20 +110,31 @@ def cmd_baselines(args, paths):
                            target_drugs=vocab, con=con)
     scored, prior = disproportionality.score_all(counts)
     frame = evaluate.build_eval_frame(scored, ref, cutoff, args.horizon)
+    cand, audit = frame.candidates, dict(frame.audit)
+    known, known_audit = _known_effects(args, paths)
+    if known is not None:
+        if args.level != "pt":
+            raise SystemExit("--known works at PT level only")
+        from .known_effects import remove_known
+        cand, removed = remove_known(cand, known, cutoff)
+        audit.update(known_audit, **removed)
     cols = {m: c for m, (c, _) in disproportionality.SCORE_COLUMNS.items()}
-    table = evaluate.compare_methods(frame.candidates, cols)
-    tag = f"{cutoff.date()}_{args.level}_h{args.horizon:g}"
+    table = evaluate.compare_methods(cand, cols)
+    coverage = _coverage_table(cand)
+    tag = f"{cutoff.date()}_{args.level}_h{args.horizon:g}" + (f"_known-{args.known}" if args.known else "")
     out = paths.processed / f"baselines_{tag}"
     out.mkdir(parents=True, exist_ok=True)
-    frame.candidates.to_parquet(out / "scored_candidates.parquet", index=False)
+    cand.to_parquet(out / "scored_candidates.parquet", index=False)
     keys.to_parquet(out / "drug_keys.parquet", index=False)
     table.to_csv(out / "metrics.csv", index=False)
+    coverage.to_csv(out / "shortlist_coverage.csv", index=False)
     (out / "audit.json").write_text(json.dumps({
         "cutoff": str(cutoff.date()), "level": args.level, "horizon_years": args.horizon,
-        "drug_name_coverage": cov, "mgps_prior": prior.as_dict(), **frame.audit,
+        "drug_name_coverage": cov, "mgps_prior": prior.as_dict(), **audit,
     }, indent=2, default=str))
-    print(json.dumps(frame.audit, indent=2))
+    print(json.dumps(audit, indent=2, default=str))
     print(table.to_string(index=False))
+    print(coverage.to_string(index=False))
 
 
 def cmd_rolling(args, paths):
@@ -109,11 +160,13 @@ def cmd_madrac(args, paths):
     eu = None
     if (paths.reference / "eu_pairs.parquet").exists():
         eu, _ = _load_reference(paths, "pt")
-    out = madrac.check_items(items, paths.interim, keys, eu, con=con)
-    dest = paths.processed / f"madrac_{args.list}.csv"
+    known, _ = _known_effects(args, paths)
+    out = madrac.check_items(items, paths.interim, keys, eu, con=con, known=known)
+    dest = paths.processed / f"madrac_{args.list}{'_known-' + args.known if args.known else ''}.csv"
     out.to_csv(dest, index=False)
     cols = [c for c in ["drug", "event", "cutoff", "status", "a", "prr_signal", "ror_signal", "ic_signal",
-                        "eb_signal", "eb05_rank_within_drug", "on_agent_shortlist", "eu_label_status"] if c in out]
+                        "eb_signal", "eb05_rank_within_drug", "on_agent_shortlist", "eu_label_status",
+                        "known_elsewhere", "eb05_rank_unknown_only", "on_shortlist_after_known_filter"] if c in out]
     print(out[cols].to_string(index=False))
     print(f"Saved to {dest}")
 
@@ -149,6 +202,11 @@ def cmd_postcutoff(args, paths):
     scored, prior = disproportionality.score_all(counts)
     end = pd.Timestamp(args.end) if args.end else None
     frame, audit = prac.build_frame(scored, key, cutoff, eu, end)
+    known, known_audit = _known_effects(args, paths)
+    if known is not None:
+        from .known_effects import remove_known
+        frame, removed = remove_known(frame, known, cutoff)
+        audit.update(known_audit, **removed)
     cols = {m: c for m, (c, _) in disproportionality.SCORE_COLUMNS.items()}
     ks = (10, 20, 50, 100)
     table = pd.concat([evaluate.compare_methods(g, cols, ks).assign(drugs=name)
@@ -161,8 +219,14 @@ def cmd_postcutoff(args, paths):
         ranks["on_agent_shortlist"] = [e in lists.get(d, []) for d, e in zip(ranks["drug_key"], ranks["event"])]
     window_end = pd.Timestamp(audit["window_end"]) if audit["window_end"] else cutoff
     horizon = round((window_end - cutoff).days / 365.25, 2)
-    out = paths.processed / f"postcutoff_{cutoff.date()}_{'+'.join(tiers)}"
+    coverage = pd.concat([_coverage_table(g).assign(drugs=name)
+                          for name, g in [("all", frame), ("on_eu_dataset", frame[frame["on_eu_dataset"]]),
+                                          ("not_on_eu_dataset", frame[~frame["on_eu_dataset"]])]
+                          if g["label"].sum() > 0], ignore_index=True)
+    out = paths.processed / (f"postcutoff_{cutoff.date()}_{'+'.join(tiers)}"
+                             + (f"_known-{args.known}" if args.known else ""))
     out.mkdir(parents=True, exist_ok=True)
+    coverage.to_csv(out / "shortlist_coverage.csv", index=False)
     frame.to_parquet(out / "scored_candidates.parquet", index=False)
     keys.to_parquet(out / "drug_keys.parquet", index=False)
     table.to_csv(out / "metrics.csv", index=False)
@@ -173,6 +237,7 @@ def cmd_postcutoff(args, paths):
     print(json.dumps(audit, indent=2, default=str))
     print(table.to_string(index=False))
     print(ranks.to_string(index=False))
+    print(coverage.to_string(index=False))
     print(f"Saved to {out}. Run the agent on it with: agent --base {out.name}")
 
 
@@ -304,6 +369,7 @@ def main(argv=None):
     b.add_argument("--horizon", type=float, default=2.0, help="years after cutoff that count as confirmation")
     b.add_argument("--level", default="pt", choices=events.LEVELS)
     b.add_argument("--aliases", default=None, help="optional CSV with columns alias,ingredient")
+    b.add_argument("--known", default=None, choices=["sider"], help="also remove effects already on other labels")
     rl = sub.add_parser("rolling", help="baselines at every quarter end; lead time before the label date")
     rl.add_argument("--start", required=True, help="first cutoff quarter, e.g. 2016Q4")
     rl.add_argument("--end", required=True, help="last cutoff quarter, e.g. 2023Q4")
@@ -313,6 +379,7 @@ def main(argv=None):
     md = sub.add_parser("madrac", help="RQ4: score MADRAC 2024 items using only data from before each was endorsed")
     md.add_argument("--list", default="signals", choices=["signals", "issues", "both"])
     md.add_argument("--aliases", default=None)
+    md.add_argument("--known", default=None, choices=["sider"])
     pc = sub.add_parser("postcutoff", help="RQ3: memory-proof test on PRAC recommendations adopted after the model cutoff")
     pc.add_argument("--cutoff", default="2026-03-31", help="last report date used; before the first PRAC meeting in the key")
     pc.add_argument("--end", default=None, help="last adoption date that counts (default: all entered meetings)")
@@ -320,6 +387,12 @@ def main(argv=None):
     pc.add_argument("--key", default=None, help="answer-key CSV (default data/reference/prac_signals_2026.csv)")
     pc.add_argument("--per-drug", type=int, default=20)
     pc.add_argument("--aliases", default=None)
+    pc.add_argument("--known", default=None, choices=["sider"], help="also remove effects already on other labels")
+    cv = sub.add_parser("coverage", help="how many positives reach each drug's top 20/50/100, for a results folder")
+    cv.add_argument("--base", required=True, help="folder under data/processed, e.g. postcutoff_2026-03-31_pi_update")
+    ke = sub.add_parser("known-effects", help="load SIDER 4.1 (2015) known side effects for the --known filter")
+    ke.add_argument("--download", action="store_true", help="fetch the SIDER files into data/reference/sider")
+    ke.add_argument("--aliases", default=None)
     pp = sub.add_parser("prac-parse", help="parse PRAC signal PDFs and cross-check them against the answer key")
     pp.add_argument("pdfs", nargs="+")
     pp.add_argument("--key", default=None)
@@ -339,7 +412,8 @@ def main(argv=None):
     paths = default_paths().ensure()
     {"download": cmd_download, "ingest": cmd_ingest, "reference": cmd_reference,
      "baselines": cmd_baselines, "rolling": cmd_rolling, "madrac": cmd_madrac, "postcutoff": cmd_postcutoff,
-     "prac-parse": cmd_prac_parse, "agent": cmd_agent}[args.cmd](args, paths)
+     "prac-parse": cmd_prac_parse, "known-effects": cmd_known_effects,
+     "coverage": cmd_coverage, "agent": cmd_agent}[args.cmd](args, paths)
 
 
 if __name__ == "__main__":

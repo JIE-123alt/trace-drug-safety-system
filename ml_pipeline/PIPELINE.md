@@ -96,3 +96,23 @@ Model rationale:
 - These choices are tuned on the 2020 validation cutoff only. Test 1 and the current PRAC set are
   spent; the class design is judged on PRAC meetings published after 2026-12-10, with its setup
   frozen here before that set is built.
+- Validation result (2026-12-11, commit 70b07c2, EU dataset ATC codes over Wikidata): confirmed harms
+  have two or more signalling siblings 2.5 times as often as other candidates (28.0% vs 11.2%).
+  learned_class AUROC 0.903 vs 0.897, AP 0.0258 vs 0.0214; top 20 with new-kind lane 3 and both filters
+  216 / 875 vs 199 for the frozen v1 setup, new kind 5 / 28 for both. A class lane lowers coverage
+  (193 with v1), so it is not used.
+
+## Frozen before the fresh PRAC set (recorded 2026-12-11, before any meeting after 26-29 Oct 2026 is entered)
+
+- Fresh set: PRAC signal recommendations adopted after 2026-10-29, added to
+  data/reference/prac_signals_2026.csv as EMA publishes them; built with
+  `postcutoff --cutoff 2026-03-31 --from 2026-10-29` (pi_update primary, pi_update+assessment
+  secondary). Pairs PRAC handled between April and October 2026 are dropped.
+- Arms, each scored once with models trained at 2023-12-31
+  (`learned --base <fresh folder> --split test --ablations --class-features`):
+  1. EB05 top 20, non-reaction and indication terms removed;
+  2. v1 = learned top 20 + new-kind lane 3 + both filters (the frozen setup above);
+  3. v2 = learned_class top 20 + new-kind lane 3 + both filters.
+- Expectation stated now: v2 at least matches v1; on Test 2, EB05 beat v1, so EB05 may win again.
+- Disclosure: the class features were motivated by the Test 2 PRAC results.
+- The fresh set is a new held-out set: ask JMed before scoring it.

@@ -150,7 +150,8 @@ def cross_check(parsed: pd.DataFrame, key: pd.DataFrame) -> pd.DataFrame:
 # --------------------------------------------------------------- evaluation
 def build_frame(scored: pd.DataFrame, prac: pd.DataFrame, cutoff: pd.Timestamp,
                 eu_reference: pd.DataFrame | None = None,
-                end: pd.Timestamp | None = None) -> tuple[pd.DataFrame, dict]:
+                end: pd.Timestamp | None = None,
+                start: pd.Timestamp | None = None) -> tuple[pd.DataFrame, dict]:
     """Candidates = every reported event for drugs PRAC discussed between the
     cutoff and `end`, minus events already on the EU label at the cutoff.
     Label 1 = a target-tier PRAC recommendation adopted in that window.
@@ -162,13 +163,19 @@ def build_frame(scored: pd.DataFrame, prac: pd.DataFrame, cutoff: pd.Timestamp,
     `on_eu_dataset` marks drugs the EU label dataset covers. For the others
     (nationally authorised medicines such as desogestrel) already-labelled
     events cannot be removed, so the baselines are partly ranking known
-    harms. Report results for the two groups separately."""
+    harms. Report results for the two groups separately.
+
+    `start` makes a fresh test set from later meetings: only items adopted
+    after it count, and pairs PRAC already handled between the cutoff and
+    `start` are dropped, since they were seen when the setup was chosen."""
     cutoff = pd.Timestamp(cutoff)
-    window = prac["adoption_date"] > cutoff
+    opens = max(cutoff, pd.Timestamp(start)) if start is not None else cutoff
+    window = prac["adoption_date"] > opens
     if end is not None:
         window &= prac["adoption_date"] <= pd.Timestamp(end)
     later = prac[window]
-    audit = {"cutoff": str(cutoff.date()),
+    earlier = prac[(prac["adoption_date"] > cutoff) & (prac["adoption_date"] <= opens)]
+    audit = {"cutoff": str(cutoff.date()), "window_start": str(opens.date()),
              "window_end": str(later["adoption_date"].max().date()) if len(later) else None,
              "prac_rows_in_window": int(len(later)), "target_pairs": int(later["is_target"].sum()),
              "prac_rows_before_cutoff_ignored": int((prac["adoption_date"] <= cutoff).sum())}
@@ -186,7 +193,7 @@ def build_frame(scored: pd.DataFrame, prac: pd.DataFrame, cutoff: pd.Timestamp,
 
     targets = (later[later["is_target"]][["drug_key", "event", "adoption_date", "tier", "epitt"]]
                .sort_values("adoption_date").drop_duplicates(["drug_key", "event"]))
-    pending = later[~later["is_target"]][["drug_key", "event"]].drop_duplicates()
+    pending = pd.concat([later[~later["is_target"]], earlier])[["drug_key", "event"]].drop_duplicates()
     pending = pending.merge(targets[["drug_key", "event"]], how="left", indicator=True)
     pending = pending[pending["_merge"] == "left_only"].drop(columns="_merge").assign(_pending=True)
     cand = cand.merge(pending, on=["drug_key", "event"], how="left")

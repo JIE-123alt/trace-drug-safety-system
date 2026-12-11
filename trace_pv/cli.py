@@ -432,9 +432,10 @@ def cmd_postcutoff(args, paths):
     cutoff = pd.Timestamp(args.cutoff)
     tiers = tuple(t.strip() for t in args.tiers.split(",") if t.strip())
     key = prac.load_prac(Path(args.key) if args.key else REFERENCE_DIR / "prac_signals_2026.csv", tiers)
-    later = key[key["adoption_date"] > cutoff]
+    opens = max(cutoff, pd.Timestamp(args.from_date)) if args.from_date else cutoff
+    later = key[key["adoption_date"] > opens]
     if later.empty:
-        raise SystemExit(f"No PRAC items adopted after {cutoff.date()}; pick an earlier cutoff")
+        raise SystemExit(f"No PRAC items adopted after {opens.date()}; add newer meetings to the key or pick an earlier date")
     quarters = sorted((aems.Quarter.parse(f.stem) for f in (paths.interim / "demo").glob("*.parquet")),
                       key=lambda q: (q.year, q.q))
     if not quarters:
@@ -453,7 +454,8 @@ def cmd_postcutoff(args, paths):
     counts = report_counts(paths.interim, cutoff.strftime("%Y%m%d"), keys, None, target_drugs=vocab, con=con)
     scored, prior = disproportionality.score_all(counts)
     end = pd.Timestamp(args.end) if args.end else None
-    frame, audit = prac.build_frame(scored, key, cutoff, eu, end)
+    start = pd.Timestamp(args.from_date) if args.from_date else None
+    frame, audit = prac.build_frame(scored, key, cutoff, eu, end, start)
     known, known_audit = _known_effects(args, paths)
     if known is not None:
         from .known_effects import remove_known
@@ -476,6 +478,7 @@ def cmd_postcutoff(args, paths):
                                           ("not_on_eu_dataset", frame[~frame["on_eu_dataset"]])]
                           if g["label"].sum() > 0], ignore_index=True)
     out = paths.processed / (f"postcutoff_{cutoff.date()}_{'+'.join(tiers)}"
+                             + (f"_from-{start.date()}" if start is not None else "")
                              + (f"_known-{args.known}" if args.known else ""))
     out.mkdir(parents=True, exist_ok=True)
     coverage.to_csv(out / "shortlist_coverage.csv", index=False)
@@ -664,6 +667,8 @@ def main(argv=None):
     pc = sub.add_parser("postcutoff", help="RQ3: memory-proof test on PRAC recommendations adopted after the model cutoff")
     pc.add_argument("--cutoff", default="2026-03-31", help="last report date used; before the first PRAC meeting in the key")
     pc.add_argument("--end", default=None, help="last adoption date that counts (default: all entered meetings)")
+    pc.add_argument("--from", dest="from_date", default=None,
+                    help="fresh test set: only items adopted after this date count; earlier post-cutoff items are dropped")
     pc.add_argument("--tiers", default="pi_update", help="comma list: pi_update, assessment, routine")
     pc.add_argument("--key", default=None, help="answer-key CSV (default data/reference/prac_signals_2026.csv)")
     pc.add_argument("--per-drug", type=int, default=20)

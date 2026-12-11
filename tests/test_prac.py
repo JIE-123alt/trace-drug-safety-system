@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 import pandas as pd
 
 from tests.test_agent import FakeClient, assessment, msg, text
@@ -226,3 +227,19 @@ def test_postcutoff_command_and_agent_on_it(tiny_aems, tmp_path, monkeypatch):
     assert report["runs"] == 4 and report["targets_reviewed"] == 2
     tr = pd.read_csv(run / "target_ranks_full.csv").set_index("event")
     assert tr.loc["erectile dysfunction", "rank_agent"] == 1
+
+
+def test_fresh_window_drops_items_prac_already_handled(tiny_aems, tmp_path, monkeypatch):
+    """--from builds a fresh test set from later meetings only."""
+    monkeypatch.setenv("TRACE_DATA", str(tiny_aems))
+    cli.main(["ingest"])
+    with pytest.raises(SystemExit):  # nothing adopted after the last meeting in the key
+        cli.main(["postcutoff", "--cutoff", "2020-12-31", "--key", str(key_file(tmp_path)), "--from", "2021-12-31"])
+    cli.main(["postcutoff", "--cutoff", "2020-12-31", "--key", str(key_file(tmp_path)), "--from", "2021-04-30"])
+    base = tiny_aems / "processed" / "postcutoff_2020-12-31_pi_update_from-2021-04-30"
+    cand = pd.read_parquet(base / "scored_candidates.parquet")
+    got = dict(zip(zip(cand["drug_key"], cand["event"]), cand["label"]))
+    # Only the June 2021 meeting counts: spironolactone AKI. Atorvastatin (March 2021) is out entirely.
+    assert got == {("SPIRONOLACTONE", "acute kidney injury"): 1}
+    audit = json.loads((base / "audit.json").read_text())
+    assert audit["window_start"] == "2021-04-30"

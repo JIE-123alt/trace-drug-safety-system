@@ -18,6 +18,15 @@ def test_atc_codes_are_parsed_from_messy_cells():
     assert classes.atc_codes("not a code 123") == []
 
 
+def test_eu_dataset_codes_win_over_the_extra_map():
+    ref = pd.DataFrame({"drug_key": ["PEMBROLIZUMAB", "PEMBROLIZUMAB"], "atc5": ["L01FF02", "L01FF02"]})
+    extra = pd.DataFrame({"drug_key": ["PEMBROLIZUMAB", "PEMBROLIZUMAB", "IOHEXOL"],
+                          "atc": ["L01XC18", "L01FF02", "V08AB02"], "source": "wikidata"})
+    t = classes.atc_table(ref, extra)
+    assert sorted(zip(t["drug_key"], t["atc"], t["source"])) == [
+        ("IOHEXOL", "V08AB02", "wikidata"), ("PEMBROLIZUMAB", "L01FF02", "eu_dataset")]
+
+
 def cgrp():
     atc = pd.DataFrame({"drug_key": ["ERENUMAB", "GALCANEZUMAB", "FREMANEZUMAB", "RIMEGEPANT"],
                         "atc": ["N02CD01", "N02CD02", "N02CD03", "N02CD06"], "source": "test"})

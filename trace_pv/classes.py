@@ -47,14 +47,18 @@ def atc_codes(text) -> list[str]:
 
 
 def atc_table(reference: pd.DataFrame | None = None, extra: pd.DataFrame | None = None) -> pd.DataFrame:
-    """One row per (drug_key, atc): EU label dataset codes first, then any
-    extra map (drug_key, atc) such as the Wikidata one."""
+    """One row per (drug_key, atc). EU label dataset codes win: a drug that
+    has them takes no codes from the extra map (drug_key, atc), such as the
+    Wikidata one, which often still lists pre-2022 codes (pembrolizumab under
+    L01XC as well as L01FF) and would put a drug in two classes."""
     frames = []
     if reference is not None and "atc5" in reference:
         ref = reference[["drug_key", "atc5"]].dropna().drop_duplicates()
         frames.append(pd.DataFrame([(d, c) for d, t in zip(ref["drug_key"], ref["atc5"]) for c in atc_codes(t)],
                                    columns=["drug_key", "atc"]).assign(source="eu_dataset"))
     if extra is not None and len(extra):
+        has_eu = set(frames[0]["drug_key"]) if frames else set()
+        extra = extra[~extra["drug_key"].isin(has_eu)]
         frames.append(extra[["drug_key", "atc"]].assign(source=extra.get("source", "extra")))
     if not frames:
         return pd.DataFrame(columns=["drug_key", "atc", "source"])

@@ -142,8 +142,8 @@ def fit(X: pd.DataFrame, y: np.ndarray, l2: float = 1.0) -> LogisticRanker:
     a probability, which TRACE needs for calibration."""
     cols = tuple(X.columns)
     x = X.to_numpy(float)
-    mean = np.nanmean(x, axis=0)
-    mean = np.where(np.isnan(mean), 0.0, mean)
+    seen = (~np.isnan(x)).sum(axis=0)
+    mean = np.where(seen > 0, np.nansum(x, axis=0) / np.maximum(seen, 1), 0.0)  # all-missing column -> 0
     x = np.where(np.isnan(x), mean, x)
     scale = x.std(axis=0)
     scale = np.where(scale > 0, scale, 1.0)

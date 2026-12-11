@@ -35,7 +35,7 @@ def _known_effects(args, paths):
 
 def _score_cols(frame: pd.DataFrame) -> dict[str, str]:
     cols = {m: c for m, (c, _) in disproportionality.SCORE_COLUMNS.items()}
-    for name in ("learned", "learned_reports_only", "learned_history_only"):
+    for name in ("learned", "learned_reports_only", "learned_history_only", "learned_class"):
         if name in frame:
             cols[name] = name
     return cols
@@ -151,7 +151,35 @@ def cmd_learned(args, paths):
         audit = {k: v for k, v in meta.items() if k != "mgps_prior"}
         audit["base"] = args.base
         cand_keys, prior_info = pd.read_parquet(base / "drug_keys.parquet"), meta.get("mgps_prior")
-    variants = learned.VARIANTS if args.ablations else {"learned": learned.FEATURES}
+    variants = dict(learned.VARIANTS) if args.ablations else {"learned": learned.FEATURES}
+    if args.class_features:
+        # Siblings in the same ATC class, counted on a wider drug pool (every
+        # drug with an ATC code) with BCPNN, at the training cutoff for the
+        # training rows and at the scored cutoff for the candidates.
+        from .classes import CLASS_COLUMNS, class_features, load_atc
+        atc = load_atc(ref, paths.reference)
+        if atc.empty:
+            raise SystemExit("No ATC codes: the EU file has none and data/reference/atc_wikidata.csv is missing "
+                             "(run `atc --download`)")
+        wide = vocab | set(atc["drug_key"])
+        wide_keys = build_drug_key_table(paths.interim, wide, load_aliases(args.aliases), con)
+        pool_at = {}
+        for cut, counts in report_counts_panel(paths.interim, [t0.strftime("%Y%m%d"), cutoff.strftime("%Y%m%d")],
+                                               wide_keys, None, target_drugs=wide, min_a=3, con=con):
+            pool_at[cut] = pd.concat([counts[["drug_key", "event", "a"]], disproportionality.bcpnn(counts)], axis=1)
+        on_label = learned._on_label_date(ref)
+        ref_ev = ref.rename(columns={"pt": "event"}) if "event" not in ref else ref
+        for frame_, when in ((train, t0), (cand, cutoff)):
+            known_then = ref_ev.loc[on_label <= when, ["drug_key", "event"]]
+            frame_[CLASS_COLUMNS] = class_features(frame_, pool_at[when.strftime("%Y%m%d")], atc, known_then,
+                                                   min_a=3, threshold=0.0).to_numpy()
+        cand["class_lane"] = cand["class_signal_drugs"].fillna(0) >= args.class_min
+        audit["class"] = {"atc_rows": len(atc), "atc_drugs": int(atc["drug_key"].nunique()),
+                          "atc_sources": atc["source"].value_counts().to_dict(),
+                          "wide_pool_drugs": int(pool_at[cutoff.strftime("%Y%m%d")]["drug_key"].nunique()),
+                          "candidates_with_class": int(cand["class_drugs"].notna().sum()),
+                          "class_lane_min_siblings": args.class_min}
+        variants.update(learned.CLASS_VARIANTS)
     scores, models = learned.train_and_score(train, t0, cand, cutoff, ref, args.l2, variants)
     for name, sc in scores.items():
         cand[name] = sc
@@ -191,14 +219,34 @@ def cmd_learned(args, paths):
         pools["non-reaction + indication"] = cand[cand["non_reaction"].isna() & cand["indication_term"].isna()]
     plan = [("none", "eb05", [0]), ("none", "learned", [0, 3, 5, 10])]
     plan += [(r, sc, ms) for r in list(pools)[1:] for sc, ms in [("eb05", [0]), ("learned", [0, 3, 5])]]
-    lanes = pd.DataFrame([{"shortlist": f"{sc} top 20" + (f", last {m} = new-kind lane" if m else "")
+    plan = [(r, sc, m, 0) for r, sc, ms in plan for m in ms]
+    if "class_lane" in cand:  # class lane: events that several same-class drugs report (after the new-kind lane)
+        last = list(pools)[-1]
+        plan += [(last, "eb05", 0, 3), (last, "learned", 3, 3), (last, "learned", 0, 3),
+                 (last, "learned_class", 0, 0), (last, "learned_class", 3, 0), (last, "learned_class", 3, 3)]
+    lanes = pd.DataFrame([{"shortlist": f"{sc} top 20" + (f", new-kind lane {m}" if m else "")
+                           + (f", class lane {c}" if c else "")
                            + (f", {removed} terms removed" if removed != "none" else ""),
-                           "score": sc, "new_kind_lane": m, "removed": removed,
-                           **list_coverage(cand, ag.shortlist(pools[removed], 20, sc, new_kind_lane=m))}
-                          for removed, sc, ms in plan for m in ms])
+                           "score": sc, "new_kind_lane": m, "class_lane": c, "removed": removed,
+                           **list_coverage(cand, ag.shortlist(pools[removed], 20, sc, new_kind_lane=m,
+                                                              extra_lanes=(("class_lane", "eb05", c),) if c else ()))}
+                          for removed, sc, m, c in plan])
     # The setup frozen in ml_pipeline/PIPELINE.md before the test runs.
-    primary = ("learned", 3, "non-reaction + indication")
-    lanes["primary"] = [(r.score, r.new_kind_lane, r.removed) == primary for r in lanes.itertuples()]
+    primary = ("learned", 3, 0, "non-reaction + indication")
+    lanes["primary"] = [(r.score, r.new_kind_lane, r.class_lane, r.removed) == primary for r in lanes.itertuples()]
+    if "class_lane" in cand:
+        # How often a harm's siblings already report it, against other candidates.
+        rows = []
+        for scope, mask in [("all", pd.Series(True, index=cand.index)), ("new kind of term", cand["new_kind_term"])]:
+            sub = cand[mask & cand["class_drugs"].notna()]
+            for k in (1, 2, 3):
+                hit = sub["class_signal_drugs"] >= k
+                pos_rate, neg_rate = hit[sub["label"] == 1].mean(), hit[sub["label"] == 0].mean()
+                rows.append({"positives_scope": scope, "siblings_signalling_at_least": k,
+                             "positives_with_class": int((sub["label"] == 1).sum()),
+                             "share_of_positives": float(pos_rate), "share_of_negatives": float(neg_rate),
+                             "lift": float(pos_rate / neg_rate) if neg_rate else float("nan")})
+        audit["class"]["signal_prevalence"] = rows
     # Every positive with its rank in its own drug's list under each score
     # (ties count against the score) and whether the primary list has it.
     cols = _score_cols(cand)
@@ -245,6 +293,19 @@ def cmd_learned(args, paths):
         print(lanes.to_string(index=False))
         print(pos.sort_values(["on_primary_shortlist", "rank_learned"], ascending=[False, True]).head(40).to_string(index=False))
     print(f"Saved to {out}")
+
+
+def cmd_atc(args, paths):
+    from .classes import fetch_wikidata_atc, load_atc
+    if args.download:
+        _, audit = fetch_wikidata_atc(paths.reference)
+        print(json.dumps(audit, indent=2))
+    ref = _load_reference(paths, "pt")[0] if (paths.reference / "eu_pairs.parquet").exists() else None
+    atc = load_atc(ref, paths.reference)
+    print(f"{atc['drug_key'].nunique()} drugs with ATC codes; by source: {atc['source'].value_counts().to_dict()}")
+    if ref is not None:
+        eu = set(ref["drug_key"])
+        print(f"EU dataset drugs with a code: {len(eu & set(atc['drug_key']))} of {len(eu)}")
 
 
 def cmd_download(args, paths):
@@ -622,6 +683,12 @@ def main(argv=None):
     lr.add_argument("--ablations", action="store_true",
                     help="also fit report-only and label-history-only variants (the latter sees no report counts)")
     lr.add_argument("--aliases", default=None)
+    lr.add_argument("--class-features", action="store_true",
+                    help="add drug-class (ATC sibling) features as a learned_class variant and class-lane rows")
+    lr.add_argument("--class-min", type=int, default=2,
+                    help="siblings that must signal an event for the class lane (default 2)")
+    at = sub.add_parser("atc", help="ATC class map: EU dataset codes plus Wikidata (P267, CC0)")
+    at.add_argument("--download", action="store_true", help="fetch the Wikidata map (needs query.wikidata.org)")
     an = sub.add_parser("anatomy", help="what fills each drug's shortlist; coverage if only ever-labelled terms count")
     an.add_argument("--base", required=True, help="folder under data/processed with scored_candidates.parquet")
     an.add_argument("--k", type=int, default=20)
@@ -657,7 +724,7 @@ def main(argv=None):
     {"download": cmd_download, "ingest": cmd_ingest, "reference": cmd_reference,
      "baselines": cmd_baselines, "rolling": cmd_rolling, "madrac": cmd_madrac, "postcutoff": cmd_postcutoff,
      "prac-parse": cmd_prac_parse, "known-effects": cmd_known_effects,
-     "coverage": cmd_coverage, "anatomy": cmd_anatomy, "learned": cmd_learned,
+     "coverage": cmd_coverage, "anatomy": cmd_anatomy, "learned": cmd_learned, "atc": cmd_atc,
      "agent": cmd_agent}[args.cmd](args, paths)
 
 

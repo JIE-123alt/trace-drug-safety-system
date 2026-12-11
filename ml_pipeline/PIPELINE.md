@@ -86,3 +86,13 @@ Model rationale:
 - Ideas raised by these results (a union of learned and EB05 lists; class-level features) were chosen after
   seeing the test sets, so they can only be judged on new data, for example PRAC meetings published after
   2026-12-10.
+
+## After the test runs: drug-class features (validation only)
+
+- Motivation (from Test 2): PRAC's new signals were often class-wide. Added classes.class_features:
+  for each pair, how many ATC level-4 siblings signal the same event (a >= 3, IC025 > 0, on a wider
+  drug pool), the share of siblings, and how many siblings already carry it on their EU label, all
+  at the same cutoff. Used as a learned_class variant and as a class lane in the shortlist.
+- These choices are tuned on the 2020 validation cutoff only. Test 1 and the current PRAC set are
+  spent; the class design is judged on PRAC meetings published after 2026-12-10, with its setup
+  frozen here before that set is built.

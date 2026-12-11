@@ -26,7 +26,7 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 
-Run `python -m pytest` to check everything (87 tests, no data or API key needed).
+Run `python -m pytest` to check everything (92 tests, no data or API key needed).
 
 ## How the evaluation works
 
@@ -125,6 +125,14 @@ python -m trace_pv.cli learned --train-cutoff 2018-12-31 --cutoff 2020-12-31 --a
 # python -m trace_pv.cli learned --train-cutoff 2020-12-31 --cutoff 2022-12-31 --split test --ablations
 # python -m trace_pv.cli learned --train-cutoff 2023-12-31 --base postcutoff_2026-03-31_pi_update --split test --ablations
 #    (--base applies the EU-trained model to the PRAC post-cutoff candidates, RQ3)
+
+# 7e. Drug classes (built after the test runs, so judged on validation and on PRAC meetings
+#     published later): is the harm already a signal for the drug's ATC siblings?
+python -m trace_pv.cli atc --download      # Wikidata ATC codes (P267, CC0); EU dataset codes are used too
+python -m trace_pv.cli learned --train-cutoff 2018-12-31 --cutoff 2020-12-31 --ablations --class-features
+#    adds a learned_class variant (plus sibling signal, sibling share, sibling labels) and
+#    class-lane rows in two_lane_shortlists.csv (--class-min siblings must signal, default 2);
+#    audit.json "class" gives how much more often confirmed harms have signalling siblings.
 
 # 8. Add a newer PRAC meeting: download its "PRAC recommendations on signals" PDF from
 #    https://www.ema.europa.eu/en/human-regulatory-overview/post-authorisation/pharmacovigilance-post-authorisation/signal-management/prac-recommendations-safety-signals

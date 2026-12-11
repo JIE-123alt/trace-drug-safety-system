@@ -310,7 +310,8 @@ def assessments_frame(results: list[dict]) -> pd.DataFrame:
 
 def shortlist(scored: pd.DataFrame, per_drug: int = 20, score_col: str = "eb05", min_a: int = 3,
               new_kind_lane: int = 0, lane_score: str = "eb05",
-              lane_col: str = "new_kind_term") -> dict[str, list[str]]:
+              lane_col: str = "new_kind_term",
+              extra_lanes: tuple[tuple[str, str, int], ...] = ()) -> dict[str, list[str]]:
     """Deterministic shortlist the agent reviews: top events per drug by a
     baseline score, among pairs with at least min_a reports. Uses no labels
     other than what is already filtered out as known at the cutoff.
@@ -320,14 +321,19 @@ def shortlist(scored: pd.DataFrame, per_drug: int = 20, score_col: str = "eb05",
     True), and the other per_drug - m come from score_col. A learned ranker
     built on label history buries harms of a new kind; the lane keeps the
     strongest of them in front of the agent. Unused lane slots go back to
-    the main list."""
+    the main list.
+
+    extra_lanes adds more lanes after it, each (eligibility column, ranking
+    column, slots), e.g. ("class_lane", "eb05", 3) for events that several
+    drugs of the same class report. An event takes one slot at most."""
     s = scored[scored["a"] >= min_a]
+    specs = ([(lane_col, lane_score, new_kind_lane)] if new_kind_lane else []) + list(extra_lanes)
     out = {}
     for d, g in s.groupby("drug_key", sort=True):
         lane: list[str] = []
-        if new_kind_lane:
-            lane = (g[g[lane_col].astype(bool)].sort_values(lane_score, ascending=False, kind="mergesort")
-                    ["event"].head(new_kind_lane).tolist())
+        for col, sc, m in specs:
+            ranked = g[g[col].fillna(False).astype(bool)].sort_values(sc, ascending=False, kind="mergesort")["event"]
+            lane += [e for e in ranked if e not in lane][:m]
         taken = set(lane)
         main = [e for e in g.sort_values(score_col, ascending=False, kind="mergesort")["event"] if e not in taken]
         out[d] = main[:per_drug - len(lane)] + lane

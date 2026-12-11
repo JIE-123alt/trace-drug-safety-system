@@ -41,6 +41,12 @@ HISTORY_FEATURES = FEATURES[6:]
 # no-data arm: what you get from knowing which terms tend to be labelled.
 VARIANTS = {"learned": FEATURES, "learned_reports_only": REPORT_FEATURES,
             "learned_history_only": HISTORY_FEATURES}
+# Drug-class information (classes.class_features): is the event a signal for
+# this drug's ATC siblings, and is it already on a sibling's label? Built
+# after the test splits were scored, so it is judged on validation and on
+# PRAC meetings published later, never on the spent test splits.
+CLASS_FEATURES = ("log_class_signal_drugs", "class_signal_share", "log_class_labelled_drugs")
+CLASS_VARIANTS = {"learned_class": FEATURES + CLASS_FEATURES}
 
 
 def _on_label_date(ref: pd.DataFrame) -> pd.Series:
@@ -95,7 +101,14 @@ def features(cand: pd.DataFrame, reference: pd.DataFrame, cutoff: pd.Timestamp,
     out["log_drug_label_size"] = np.log1p(c["drug_key"].map(label_size).fillna(0))
     out["log_drug_years"] = np.log1p(c["drug_key"].map(years).clip(lower=0))
     out.loc[~on_eu, list(DRUG_LEVEL)] = np.nan
-    return out[list(FEATURES)]
+    cols = list(FEATURES)
+    if "class_signal_drugs" in c:  # NaN for drugs with no ATC class: filled with the training mean
+        out["log_class_signal_drugs"] = np.log1p(c["class_signal_drugs"].astype(float))
+        out["class_signal_share"] = c["class_signal_drugs"].astype(float) / c["class_drugs"].astype(float).where(
+            c["class_drugs"].astype(float) > 0)
+        out["log_class_labelled_drugs"] = np.log1p(c["class_labelled_drugs"].astype(float))
+        cols += list(CLASS_FEATURES)
+    return out[cols]
 
 
 @dataclass

@@ -25,8 +25,9 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | PubMed literature tool for the agent, limited to articles indexed by the cutoff, cached on disk | `trace_pv/literature.py` | Tested with a fake PubMed |
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
+| The same agent on a free local model through Ollama (`--backend ollama`) | `trace_pv/agent.py` | Tested with a scripted fake server and a real local HTTP server |
 
-Run `python -m pytest` to check everything (92 tests, no data or API key needed).
+Run `python -m pytest` to check everything (106 tests, no data, API key or local model needed).
 
 ## How the evaluation works
 
@@ -80,6 +81,11 @@ python -m trace_pv.cli madrac --list both
 ant auth login        # or set ANTHROPIC_API_KEY
 python -m trace_pv.cli agent --cutoff 2020-12-31 --horizon 2 --max-drugs 5
 #    add --literature to give it PubMed search (set NCBI_API_KEY for faster searches)
+
+# 6b. The same pilot on a free local model (no key, no usage): install Ollama, then
+ollama pull qwen3:4b
+python -m trace_pv.cli agent --backend ollama --cutoff 2020-12-31 --horizon 2 --max-drugs 5
+#    one drug first to time it: --mode full --drugs <drug key>
 
 # 7. Memory-proof test (RQ3); needs reports up to the newest published quarter before the cutoff
 python -m trace_pv.cli download --start 2023Q1 --end 2026Q1
@@ -146,6 +152,20 @@ Each run writes `metrics.csv`, `audit.json` (what was dropped and why) and, for 
 ## Cost control
 
 The agent defaults to `claude-opus-5-5` at medium effort. Every drug is several API calls, so always pilot with `--max-drugs 5`, read the token totals in `report.json`, and multiply before a full run. Pass `--model` to try a cheaper model for bulk runs; if you do, run the same pilot on both and report the difference rather than assuming it.
+
+## Local model (Ollama)
+
+`--backend ollama` runs the same agent on a model on your own computer: same prompts, same tools, same output fields, same scoring. Only the model changes, so it works as a free comparison arm. It defaults to `qwen3:4b`; pass `--model` for another model you have pulled.
+
+What differs, and why:
+
+* Temperature 0 and a fixed seed, so a rerun gives the same answers.
+* The context window is set to 32,768 tokens (`--num-ctx`). Ollama's own default is 4,096, and when a conversation outgrows the window Ollama drops the oldest messages without saying so. Runs that reach the limit are marked as errors.
+* Thinking mode is off unless you pass `--think`; on a laptop processor it multiplies the time per drug.
+* Small models often break the JSON format while they are also calling tools. The agent therefore gathers evidence with tools first. If the final reply does not parse, it asks once more with the format enforced (Ollama's `format`, with the event names fixed to the drug's shortlist) and tools switched off. A run that hits `--max-rounds` (60 by default) ends the same way instead of failing.
+* Every repair is counted in `report.json` under `local_model`: format retries, items dropped or off the shortlist, tool errors, the largest context used and minutes per drug.
+
+Expect weaker judgement than Claude: a 4-billion-parameter model knows much less pharmacology. The qwen3 models date from 2025, so on the PRAC set (June 2026 onward) they cannot have seen the answers. Record the exact model version (`ollama show qwen3:4b`) and its training cutoff when you report it.
 
 ## Known limits (put these in the dissertation)
 

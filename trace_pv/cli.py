@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import duckdb
@@ -518,6 +519,17 @@ def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, l
               "cited_pmids": sum(r.get("cited_pmids", 0) for r in results),
               "cited_pmids_not_retrieved": sum(r.get("cited_pmids_not_retrieved", 0) for r in results),
               "tokens": {k: sum(r["usage"][k] for r in results) for k in results[0]["usage"]} if results else {}}
+    local = [r for r in results if r.get("backend") == "ollama"]
+    if local:  # how well a small local model kept to the protocol
+        report["local_model"] = {
+            k: sum(int(r.get(k, 0)) for r in local)
+            for k in ("tool_calls", "tool_errors", "format_retries", "hit_round_cap", "context_full",
+                      "dropped_items", "off_list_events", "duplicate_events")}
+        report["local_model"]["max_context_tokens"] = max(r.get("max_context_tokens", 0) for r in local)
+        report["local_model"]["minutes_per_drug"] = round(
+            sum(r["usage"]["seconds"] for r in local) / 60 / len(local), 2)
+        report["local_model"]["events_not_returned"] = sum(
+            len(r.get("shortlist", [])) - len(r["assessments"]) for r in local)
     reviewed = cand.merge(pd.DataFrame([(r["drug"], e) for r in results for e in r.get("shortlist", [])],
                                        columns=["drug_key", "event"]).drop_duplicates(), on=["drug_key", "event"])
     rows = []
@@ -550,6 +562,15 @@ def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, l
     (run_dir / "report.json").write_text(json.dumps(report, indent=2, default=str))
     print(json.dumps(report, indent=2, default=str))
     print(table.to_string(index=False))
+
+
+def agent_run_name(backend: str, model: str, effort: str, think: bool = False, num_ctx: int = 32768) -> str:
+    """Folder name for an agent run. Model names like qwen3:4b hold characters
+    Windows does not allow in folder names, so they are replaced."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", model)
+    if backend == "ollama":
+        return f"agent_ollama-{safe}_{'think' if think else 'nothink'}_ctx{num_ctx}"
+    return f"agent_{safe}_{effort}"
 
 
 def cmd_agent(args, paths):
@@ -589,14 +610,33 @@ def cmd_agent(args, paths):
         pool = pool[indication_terms(pool, ind).isna()]
     lists = ag.shortlist(pool, per_drug=args.per_drug, score_col=args.shortlist_score,
                          new_kind_lane=args.new_kind_lane)
-    drugs = sorted(lists)[: args.max_drugs] if args.max_drugs else sorted(lists)
+    if args.drugs:
+        by_lower = {k.lower(): k for k in lists}
+        wanted = [d.strip() for d in args.drugs.split(",") if d.strip()]
+        missing = [d for d in wanted if d.lower() not in by_lower]
+        if missing:
+            raise SystemExit(f"Not on any shortlist (no pair with enough reports): {', '.join(missing)}")
+        drugs = [by_lower[d.lower()] for d in wanted]
+    else:
+        drugs = sorted(lists)[: args.max_drugs] if args.max_drugs else sorted(lists)
     n_events = sum(len(lists[d]) for d in drugs)
     modes = ["no_data", "full"] if args.mode == "both" else [args.mode]
-    print(f"{len(drugs)} drugs, {n_events} drug-event pairs, modes: {modes}, model: {args.model}")
+    local = args.backend == "ollama"
+    model = args.model or (ag.DEFAULT_OLLAMA_MODEL if local else ag.DEFAULT_MODEL)
+    max_rounds = args.max_rounds or (60 if local else 12)
+    print(f"{len(drugs)} drugs, {n_events} drug-event pairs, modes: {modes}, model: {model} ({args.backend})")
     if args.dry_run:
         # Rough planning numbers only; measure real usage on a 5-drug pilot first.
-        print("Dry run: no API calls made. Pilot with --max-drugs 5 and read report.json tokens before scaling up.")
+        print("Dry run: no model calls made. Pilot with --max-drugs 5 and read report.json before scaling up.")
         return
+    if local:
+        client = ag.OllamaClient(args.ollama_url)
+        try:
+            found = client.has_model(model)
+        except ag.OllamaError as e:
+            raise SystemExit(str(e))
+        if not found:
+            raise SystemExit(f"Ollama has no model '{model}'. Run `ollama pull {model}` first.")
     if (paths.reference / "eu_pairs.parquet").exists():
         ref, _ = _load_reference(paths, args.level)
         label = ref[(ref["date_added"] <= cutoff)][["drug_key", "event", "date_added"]]
@@ -611,7 +651,8 @@ def cmd_agent(args, paths):
         pubmed = PubMedSearch(paths.processed / "pubmed_cache")
         literature = lambda d, e: pubmed.search(d, e, str(cutoff.date()))
     backend = ag.EvidenceBackend(cand, label, lookup, literature)
-    run_dir = base / (f"agent_{args.model}_{args.effort}{'_lit' if args.literature else ''}"
+    run_dir = base / (agent_run_name(args.backend, model, args.effort, args.think, args.num_ctx)
+                      + ('_lit' if args.literature else '')
                       + ("" if args.shortlist_score == "eb05" else f"_sl-{args.shortlist_score}")
                       + (f"_lane{args.new_kind_lane}" if args.new_kind_lane else "")
                       + ("_reactions-only" if args.drop_non_reaction else "")
@@ -621,7 +662,9 @@ def cmd_agent(args, paths):
     if (run_dir / "results.jsonl").exists():
         done = {(r["drug"], r["mode"]) for r in map(json.loads, (run_dir / "results.jsonl").read_text().splitlines()) if r}
     for mode in modes:
-        cfg = ag.AgentConfig(model=args.model, effort=args.effort, no_data=(mode == "no_data"))
+        cfg = ag.AgentConfig(model=model, effort=args.effort, no_data=(mode == "no_data"), backend=args.backend,
+                             ollama_url=args.ollama_url, num_ctx=args.num_ctx, think=args.think,
+                             max_rounds=max_rounds)
         for d in drugs:
             if (d, mode) in done:
                 continue
@@ -630,7 +673,10 @@ def cmd_agent(args, paths):
             res["shortlist"] = lists[d]
             with open(run_dir / "results.jsonl", "a") as fh:
                 fh.write(json.dumps(res) + "\n")
-            print(mode, d, res["error"] or f"{len(res['assessments'])} assessed", res["usage"])
+            extra = (f" {res['usage']['seconds']:.0f}s, {res['tool_calls']} tool calls,"
+                     f" {res['format_retries']} format retries, context {res['max_context_tokens']}") if local else ""
+            print(mode, d, res["error"] or f"{len(res['assessments'])}/{len(lists[d])} assessed", res["usage"], extra,
+                  flush=True)
     _evaluate_agent(paths, run_dir, cand, cutoff, args.horizon, args.level, args.shortlist_score)
 
 
@@ -709,8 +755,17 @@ def main(argv=None):
     g.add_argument("--base", default=None, help="or a folder under data/processed, e.g. postcutoff_2026-03-31_pi_update")
     g.add_argument("--horizon", type=float, default=2.0)
     g.add_argument("--level", default="pt", choices=events.LEVELS)
-    g.add_argument("--model", default="claude-opus-5-5")
-    g.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
+    g.add_argument("--backend", default="anthropic", choices=["anthropic", "ollama"],
+                   help="anthropic (Claude API) or ollama (a local model on this machine, free, no key)")
+    g.add_argument("--model", default=None, help="default claude-opus-5-5, or qwen3:4b with --backend ollama")
+    g.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"],
+                   help="Claude only")
+    g.add_argument("--ollama-url", default="http://localhost:11434")
+    g.add_argument("--num-ctx", type=int, default=32768,
+                   help="local model context window in tokens; Ollama's own default (4096) is too small")
+    g.add_argument("--think", action="store_true", help="local model: switch on its thinking mode (much slower)")
+    g.add_argument("--max-rounds", type=int, default=0, help="tool-call rounds per drug (default 12 Claude, 60 local)")
+    g.add_argument("--drugs", default=None, help="comma list of drug keys to review instead of the first --max-drugs")
     g.add_argument("--mode", default="both", choices=["both", "full", "no_data"])
     g.add_argument("--per-drug", type=int, default=20, help="events per drug on the shortlist")
     g.add_argument("--shortlist-score", default="eb05",

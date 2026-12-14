@@ -19,12 +19,23 @@ Design choices worth defending in the viva:
 This uses the Messages API with a hand-written loop rather than a hosted
 agent service, because the evaluation needs every request and response
 logged to disk, a switch that removes tools, and runs that can be repeated.
+
+A second backend runs the same loop on a local open-weight model through
+Ollama (free, offline, no key). Same prompts, same tools, same output
+fields; only the model changes. Small local models are less reliable at
+keeping to a JSON format while they call tools, so that loop gathers
+evidence with tools first and, only when the final reply does not parse,
+asks once more with the answer format enforced (Ollama's `format`). Those
+retries are counted and reported, never hidden.
 """
 from __future__ import annotations
 
 import json
 import math
+import re
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -32,6 +43,8 @@ from typing import Callable
 import pandas as pd
 
 DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_OLLAMA_MODEL = "qwen3:4b"
+OLLAMA_URL = "http://localhost:11434"
 
 OUTPUT_SCHEMA = {
     "type": "object",
@@ -188,6 +201,12 @@ class AgentConfig:
     max_rounds: int = 12           # tool-use rounds before we stop the run
     use_fallbacks: bool = True     # server-side refusal fallback (beta)
     no_data: bool = False          # RQ3 control: no tools at all
+    backend: str = "anthropic"     # or "ollama": a local model on this machine
+    ollama_url: str = OLLAMA_URL
+    num_ctx: int = 32768           # Ollama's default (4096) would silently cut the conversation
+    think: bool = False            # thinking mode for local models that have one (slow on a CPU)
+    seed: int = 7                  # with temperature 0, repeat runs give the same answers
+    timeout_s: float = 3600.0      # one local request on a laptop CPU can take minutes
 
 
 def _client():
@@ -215,10 +234,11 @@ def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
                 log_path: Path | None = None, client=None) -> dict:
     """Run the agent on one drug's shortlist. Returns parsed assessments plus
     run metadata (tokens, rounds, stop reason, citation validity)."""
+    if cfg.backend == "ollama":
+        return _review_drug_ollama(drug, events, cutoff, horizon, backend, cfg, log_path, client)
     client = client or _client()
     no_data = cfg.no_data or backend is None
-    system = (SYSTEM_NO_DATA if no_data else SYSTEM_FULL).format(cutoff=cutoff, horizon=horizon)
-    user = f"Drug: {drug}\nCandidate events (not on the label at {cutoff}):\n" + "\n".join(f"- {e}" for e in events)
+    system, user = _prompts(drug, events, cutoff, horizon, no_data)
     messages: list = [{"role": "user", "content": user}]
     tools = None if no_data else backend.tools()
     if backend is not None:
@@ -243,21 +263,9 @@ def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
             for block in response.content:
                 if block.type != "tool_use":
                     continue
-                try:
-                    if block.name == "get_statistics":
-                        out = backend.get_statistics(drug, block.input["event"])
-                    elif block.name == "get_case_records":
-                        out = backend.get_case_records(drug, block.input["event"])
-                    elif block.name == "get_label_events":
-                        out = backend.get_label_events(drug)
-                    elif block.name == "search_literature":
-                        out = backend.search_literature(drug, block.input["event"])
-                    else:
-                        raise KeyError(block.name)
-                    results.append({"type": "tool_result", "tool_use_id": block.id, "content": json.dumps(out)})
-                except Exception as e:  # report tool failures to the model, never drop them
-                    results.append({"type": "tool_result", "tool_use_id": block.id,
-                                    "content": f"Error: {e}", "is_error": True})
+                content, failed = _run_tool(backend, drug, block.name, block.input)
+                results.append({"type": "tool_result", "tool_use_id": block.id, "content": content,
+                                **({"is_error": True} if failed else {})})
             messages.append({"role": "user", "content": results})
             rounds += 1
     finally:
@@ -277,16 +285,265 @@ def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
             parsed = json.loads(text)["assessments"]
         except (json.JSONDecodeError, KeyError) as e:
             error = f"unparseable output: {e}"
-    seen = backend.seen_case_ids if backend is not None else set()
-    seen_p = backend.seen_pmids if backend is not None else set()
-    cited = [cid for a in parsed for cid in a.get("evidence_case_ids", [])]
-    cited_p = [p for a in parsed for p in a.get("evidence_pmids", [])]
+    return _result(drug, no_data, cfg, parsed, error, rounds, usage, backend)
+
+
+def _prompts(drug: str, events: list[str], cutoff: str, horizon: float, no_data: bool) -> tuple[str, str]:
+    system = (SYSTEM_NO_DATA if no_data else SYSTEM_FULL).format(cutoff=cutoff, horizon=horizon)
+    user = f"Drug: {drug}\nCandidate events (not on the label at {cutoff}):\n" + "\n".join(f"- {e}" for e in events)
+    return system, user
+
+
+def _run_tool(backend: EvidenceBackend, drug: str, name: str, args: dict) -> tuple[str, bool]:
+    """Run one tool call. Returns (content for the model, failed). Failures
+    go back to the model as an error message; they are never dropped."""
+    try:
+        if name == "get_statistics":
+            out = backend.get_statistics(drug, args["event"])
+        elif name == "get_case_records":
+            out = backend.get_case_records(drug, args["event"])
+        elif name == "get_label_events":
+            out = backend.get_label_events(drug)
+        elif name == "search_literature":
+            out = backend.search_literature(drug, args["event"])
+        else:
+            raise KeyError(f"unknown tool {name!r}")
+        return json.dumps(out), False
+    except Exception as e:
+        return f"Error: {e}", True
+
+
+def _result(drug, no_data, cfg, parsed, error, rounds, usage, evidence, **extra) -> dict:
+    seen = evidence.seen_case_ids if evidence is not None else set()
+    seen_p = evidence.seen_pmids if evidence is not None else set()
+    cited = [str(cid) for a in parsed for cid in a.get("evidence_case_ids", [])]
+    cited_p = [str(p) for a in parsed for p in a.get("evidence_pmids", [])]
     return {
         "drug": drug, "mode": "no_data" if no_data else "full", "model": cfg.model,
         "assessments": parsed, "error": error, "rounds": rounds, "usage": usage,
         "cited_ids": len(cited), "cited_ids_not_retrieved": sum(1 for c in cited if c not in seen),
         "cited_pmids": len(cited_p), "cited_pmids_not_retrieved": sum(1 for c in cited_p if c not in seen_p),
+        **extra,
     }
+
+
+# ------------------------------------------------------- local model (Ollama)
+FINAL_ANSWER_REQUEST = ("Stop calling tools now. Give your final answer for every event on the shortlist, "
+                        "as the JSON object only.")
+
+
+class OllamaError(RuntimeError):
+    pass
+
+
+class OllamaClient:
+    """Minimal client for a local Ollama server (POST /api/chat, GET /api/tags).
+    Standard library only. Ignores proxy settings: the server is on this machine."""
+
+    def __init__(self, url: str = OLLAMA_URL, timeout_s: float = 3600.0):
+        self.url = url.rstrip("/")
+        self.timeout_s = timeout_s
+        self._open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+
+    def _request(self, path: str, payload: dict | None = None) -> dict:
+        data = None if payload is None else json.dumps(payload).encode()
+        req = urllib.request.Request(self.url + path, data=data, headers={"Content-Type": "application/json"})
+        try:
+            with self._open(req, timeout=self.timeout_s) as r:
+                return json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:
+            raise OllamaError(f"Ollama returned HTTP {e.code}: {e.read().decode(errors='replace')[:300]}") from e
+        except urllib.error.URLError as e:
+            raise OllamaError(f"Cannot reach Ollama at {self.url} ({e.reason}). Start the Ollama app "
+                              "or run `ollama serve`.") from e
+
+    def models(self) -> list[str]:
+        return [m["name"] for m in self._request("/api/tags").get("models", [])]
+
+    def has_model(self, name: str) -> bool:
+        names = set(self.models())
+        return name in names or f"{name}:latest" in names
+
+    def chat(self, payload: dict) -> dict:
+        return self._request("/api/chat", payload)
+
+
+def _ollama_tools(tools: list[dict]) -> list[dict]:
+    return [{"type": "function", "function": {"name": t["name"], "description": t["description"],
+                                              "parameters": t["input_schema"]}} for t in tools]
+
+
+def output_schema(events: list[str]) -> dict:
+    """OUTPUT_SCHEMA with the event names fixed to this drug's shortlist, so a
+    small model cannot misspell or invent an event when the format is enforced."""
+    schema = json.loads(json.dumps(OUTPUT_SCHEMA))
+    schema["properties"]["assessments"]["items"]["properties"]["event"] = {"type": "string", "enum": list(events)}
+    return schema
+
+
+_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
+_THINK = re.compile(r"<think>.*?</think>", re.S)
+
+
+def parse_assessments(text: str, events: list[str]) -> tuple[list[dict] | None, dict]:
+    """Read the model's final JSON leniently and normalise each assessment.
+    Returns (assessments or None if nothing usable, counts of what was fixed
+    or dropped). Strict parsing would turn one stray comma into a lost drug;
+    every repair is counted so the report shows how often it was needed."""
+    notes = {"dropped_items": 0, "off_list_events": 0, "duplicate_events": 0}
+    t = _FENCE.sub("", _THINK.sub("", text or "").strip()).strip()
+    if not t.startswith(("{", "[")):
+        i = min((k for k in (t.find("{"), t.find("[")) if k >= 0), default=-1)
+        t = t[i:] if i >= 0 else t
+    try:
+        obj = json.loads(t)
+    except json.JSONDecodeError:
+        return None, notes
+    items = obj.get("assessments") if isinstance(obj, dict) else obj
+    if not isinstance(items, list):
+        return None, notes
+    names = {e.strip().lower(): e for e in events}
+    out, seen = [], set()
+    for it in items:
+        if not isinstance(it, dict) or not isinstance(it.get("event"), str):
+            notes["dropped_items"] += 1
+            continue
+        try:
+            conf = float(it.get("confidence"))
+        except (TypeError, ValueError):
+            notes["dropped_items"] += 1
+            continue
+        if not math.isfinite(conf):
+            notes["dropped_items"] += 1
+            continue
+        key = it["event"].strip().lower()
+        if key not in names:
+            notes["off_list_events"] += 1
+            continue
+        if key in seen:
+            notes["duplicate_events"] += 1
+            continue
+        seen.add(key)
+        ab = it.get("abstain", False)
+        ab = ab.strip().lower() in ("true", "yes", "1") if isinstance(ab, str) else bool(ab)
+        lst = lambda k: [str(x) for x in it.get(k) or []] if isinstance(it.get(k) or [], list) else [str(it[k])]
+        out.append({"event": names[key], "confidence": min(max(conf, 0.0), 1.0), "abstain": ab,
+                    "abstain_reason": str(it.get("abstain_reason") or ""),
+                    "evidence_case_ids": lst("evidence_case_ids"), "evidence_pmids": lst("evidence_pmids"),
+                    "statistics_used": lst("statistics_used"), "rationale": str(it.get("rationale") or "")})
+    return (out if out or not items else None), notes
+
+
+def _review_drug_ollama(drug: str, events: list[str], cutoff: str, horizon: float,
+                        backend: EvidenceBackend | None, cfg: AgentConfig,
+                        log_path: Path | None = None, client=None) -> dict:
+    """The same review on a local model. Evidence is gathered with tools and
+    no enforced format; if the final reply does not parse, one more request
+    is made with the answer format enforced and tools switched off. A run
+    that reaches max_rounds also ends with that request instead of failing."""
+    client = client or OllamaClient(cfg.ollama_url, cfg.timeout_s)
+    no_data = cfg.no_data or backend is None
+    system, user = _prompts(drug, events, cutoff, horizon, no_data)
+    messages: list = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    tools = None if no_data else _ollama_tools(backend.tools())
+    if backend is not None:
+        backend.seen_case_ids, backend.seen_pmids = set(), set()
+    schema = output_schema(events)
+    options = {"temperature": 0, "seed": cfg.seed, "num_ctx": cfg.num_ctx}
+    usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0,
+             "seconds": 0.0, "prompt_seconds": 0.0, "generate_seconds": 0.0}
+    info = {"backend": "ollama", "tool_calls": 0, "tool_errors": 0, "format_retries": 0,
+            "hit_round_cap": False, "max_context_tokens": 0, "context_full": False}
+    log = open(log_path, "a") if log_path else None
+    calls_made, send_think = 0, True
+
+    def call(enforce_format: bool) -> dict:
+        nonlocal calls_made, send_think
+        payload = {"model": cfg.model, "messages": messages, "stream": False, "options": options,
+                   "keep_alive": "30m"}
+        if send_think:  # explicit, because some local models think by default when it is left out
+            payload["think"] = cfg.think
+        if enforce_format:
+            payload["format"] = schema
+        elif tools:
+            payload["tools"] = tools
+        t0 = time.time()
+        try:
+            r = client.chat(payload)
+        except OllamaError as e:
+            if not (send_think and "think" in str(e).lower() and not cfg.think):
+                raise
+            send_think = False  # a model without a thinking mode can reject the switch itself
+            payload.pop("think")
+            r = client.chat(payload)
+        wall = time.time() - t0
+        p, g = int(r.get("prompt_eval_count") or 0), int(r.get("eval_count") or 0)
+        usage["input_tokens"] += p
+        usage["output_tokens"] += g
+        usage["cache_read_input_tokens"] += int(r.get("prompt_eval_cached_count") or 0)
+        usage["seconds"] += round(r.get("total_duration", 0) / 1e9 or wall, 3)
+        usage["prompt_seconds"] += round((r.get("prompt_eval_duration") or 0) / 1e9, 3)
+        usage["generate_seconds"] += round((r.get("eval_duration") or 0) / 1e9, 3)
+        info["max_context_tokens"] = max(info["max_context_tokens"], p + g)
+        if p + g >= cfg.num_ctx - 64:   # Ollama drops the oldest messages once the window is full
+            info["context_full"] = True
+        if log:
+            log.write(json.dumps({"drug": drug, "call": calls_made, "mode": "no_data" if no_data else "full",
+                                  "time": time.time(), "enforced_format": enforce_format,
+                                  "response": r}, default=str) + "\n")
+            log.flush()
+        calls_made += 1
+        return r
+
+    rounds, error, parsed, notes = 0, None, None, {}
+    try:
+        if no_data:
+            text = call(enforce_format=True)["message"].get("content", "")
+        else:
+            while True:
+                msg = call(enforce_format=False)["message"]
+                tool_calls = msg.get("tool_calls") or []
+                if not tool_calls:
+                    text = msg.get("content", "")
+                    break
+                if rounds >= cfg.max_rounds:
+                    info["hit_round_cap"] = True
+                    text = ""
+                    break
+                messages.append({"role": "assistant", "content": msg.get("content", ""), "tool_calls": tool_calls})
+                for tc in tool_calls:
+                    f = tc.get("function", {})
+                    args = f.get("arguments") or {}
+                    if isinstance(args, str):
+                        try:
+                            args = json.loads(args)
+                        except json.JSONDecodeError:
+                            args = {}
+                    content, failed = _run_tool(backend, drug, f.get("name", ""), args if isinstance(args, dict) else {})
+                    messages.append({"role": "tool", "content": content, "tool_name": f.get("name", "")})
+                    info["tool_calls"] += 1
+                    info["tool_errors"] += int(failed)
+                rounds += 1
+        parsed, notes = parse_assessments(text, events)
+        if parsed is None and not no_data:
+            info["format_retries"] += 1
+            if text:
+                messages.append({"role": "assistant", "content": text})
+            messages.append({"role": "user", "content": FINAL_ANSWER_REQUEST})
+            parsed, notes = parse_assessments(call(enforce_format=True)["message"].get("content", ""), events)
+        if parsed is None:
+            error = "unparseable output" + (" after a format-enforced retry" if info["format_retries"] else "")
+            parsed = []
+    except OllamaError as e:
+        error, parsed = f"ollama: {e}", parsed or []
+    finally:
+        if log:
+            log.close()
+    if info["context_full"] and error is None:
+        error = f"context window full ({cfg.num_ctx} tokens): raise --num-ctx"
+    usage = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in usage.items()}
+    return _result(drug, no_data, cfg, parsed, error, rounds, usage, backend,
+                   **info, calls=calls_made, **notes)
 
 
 def assessments_frame(results: list[dict]) -> pd.DataFrame:

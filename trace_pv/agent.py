@@ -448,12 +448,32 @@ _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
 _THINK = re.compile(r"<think>.*?</think>", re.S)
 
 
+def _salvage_truncated(t: str):
+    """A reply cut off mid-answer (reply cap reached) loses only its last,
+    unfinished item: keep every complete one before it."""
+    start = t.find("[")
+    if start < 0:
+        return None
+    for end in range(len(t) - 1, start, -1):
+        if t[end] != "}":
+            continue
+        for tail in ("]}", "]"):
+            try:
+                obj = json.loads(t[:end + 1] + tail)
+            except json.JSONDecodeError:
+                continue
+            items = obj.get("assessments") if isinstance(obj, dict) else obj
+            if isinstance(items, list) and items:
+                return obj
+    return None
+
+
 def parse_assessments(text: str, events: list[str]) -> tuple[list[dict] | None, dict]:
     """Read the model's final JSON leniently and normalise each assessment.
     Returns (assessments or None if nothing usable, counts of what was fixed
     or dropped). Strict parsing would turn one stray comma into a lost drug;
     every repair is counted so the report shows how often it was needed."""
-    notes = {"dropped_items": 0, "off_list_events": 0, "duplicate_events": 0}
+    notes = {"dropped_items": 0, "off_list_events": 0, "duplicate_events": 0, "truncated_salvaged": 0}
     t = _FENCE.sub("", _THINK.sub("", text or "").strip()).strip()
     if not t.startswith(("{", "[")):
         i = min((k for k in (t.find("{"), t.find("[")) if k >= 0), default=-1)
@@ -461,7 +481,10 @@ def parse_assessments(text: str, events: list[str]) -> tuple[list[dict] | None, 
     try:
         obj = json.loads(t)
     except json.JSONDecodeError:
-        return None, notes
+        obj = _salvage_truncated(t)
+        if obj is None:
+            return None, notes
+        notes["truncated_salvaged"] = 1
     items = obj.get("assessments") if isinstance(obj, dict) else obj
     if not isinstance(items, list):
         return None, notes
@@ -516,7 +539,7 @@ def _review_drug_ollama(drug: str, events: list[str], cutoff: str, horizon: floa
     options = {"temperature": 0, "seed": cfg.seed, "num_ctx": cfg.num_ctx}
     if cfg.num_gpu is not None:
         options["num_gpu"] = cfg.num_gpu
-    answer_tokens = 300 + 200 * len(events)  # room for every assessment; stops a runaway reply
+    answer_tokens = 300 + 300 * len(events)  # room for every assessment (about 200 tokens each seen); stops a runaway
     usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0,
              "seconds": 0.0, "prompt_seconds": 0.0, "generate_seconds": 0.0}
     info = {"backend": "ollama", "tool_calls": 0, "tool_errors": 0, "format_retries": 0,

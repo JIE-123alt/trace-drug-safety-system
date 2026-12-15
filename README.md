@@ -27,7 +27,7 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 | The same agent on a free local model through Ollama (`--backend ollama`) | `trace_pv/agent.py` | Tested with a scripted fake server and a real local HTTP server |
 
-Run `python -m pytest` to check everything (110 tests, no data, API key or local model needed).
+Run `python -m pytest` to check everything (111 tests, no data, API key or local model needed).
 
 ## How the evaluation works
 

@@ -138,7 +138,7 @@ def test_parser_is_lenient_but_counts_repairs():
     out, notes = agent.parse_assessments(text, ["rash", "nausea"])
     assert [(a["event"], a["confidence"], a["abstain"]) for a in out] == [("rash", 0.8, False), ("nausea", 1.0, True)]
     assert out[0]["evidence_case_ids"] == ["111"] and out[0]["rationale"] == ""
-    assert notes == {"dropped_items": 1, "off_list_events": 1, "duplicate_events": 1}
+    assert notes == {"dropped_items": 1, "off_list_events": 1, "duplicate_events": 1, "truncated_salvaged": 0}
     assert agent.parse_assessments("not json", ["rash"])[0] is None
     assert agent.parse_assessments('{"assessments": []}', ["rash"])[0] == []
 
@@ -239,7 +239,7 @@ def test_evidence_up_front_is_one_enforced_call_with_the_evidence(tmp_path):
     assert len(fake.payloads) == 1 and out["tool_calls"] == 0 and out["evidence"] == "prompt"
     pl = fake.payloads[0]
     assert "tools" not in pl and "format" in pl
-    assert pl["options"]["num_gpu"] == 0 and pl["options"]["num_predict"] == 300 + 200 * 3
+    assert pl["options"]["num_gpu"] == 0 and pl["options"]["num_predict"] == 300 + 300 * 3
     user = pl["messages"][1]["content"]
     assert "headache" in user                                   # what is already on the label
     assert "1. rash: 12 reports" in user and "case ids 111, 222" in user
@@ -270,3 +270,11 @@ def test_brief_lists_pubmed_when_literature_is_on():
     b.literature = lambda d, e: {"total_hits": 4, "articles": [{"pmid": "321", "title": "Rash after X"}]}
     brief = b.evidence_brief("X", ["rash"])
     assert "PubMed hits 4; PMID 321: Rash after X" in brief and b.seen_pmids == {"321"}
+
+
+def test_answer_cut_at_the_cap_keeps_its_complete_items():
+    full = json.dumps({"assessments": [assessment("rash", 0.6, ["111"]), assessment("nausea", 0.2, [])]})
+    cut = full[: full.index('"nausea"') + 20]                  # stops inside the second item
+    out, notes = agent.parse_assessments(cut, ["rash", "nausea"])
+    assert [a["event"] for a in out] == ["rash"] and notes["truncated_salvaged"] == 1
+    assert agent.parse_assessments('{"assessments": [{"event": "ra', ["rash"])[0] is None

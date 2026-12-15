@@ -39,6 +39,7 @@ class FakeOllama:
 
 
 def cfg(**kw):
+    kw.setdefault("evidence", "tools")
     return agent.AgentConfig(backend="ollama", model="qwen3:4b", **kw)
 
 
@@ -207,7 +208,8 @@ def test_agent_command_with_local_backend(tiny_aems, monkeypatch):
               reply(content=json.dumps({"assessments": [assessment("acute kidney injury", 0.7, [])]}))]
     shared = FakeOllama(script)
     monkeypatch.setattr(ag, "OllamaClient", lambda *a, **k: shared)
-    cli.main(["agent", "--backend", "ollama", "--cutoff", "2020-12-31", "--drugs", "spironolactone"])
+    cli.main(["agent", "--backend", "ollama", "--cutoff", "2020-12-31", "--drugs", "spironolactone",
+              "--evidence", "tools"])
     run = tiny_aems / "processed" / "baselines_2020-12-31_pt_h2" / "agent_ollama-qwen3-4b_nothink_ctx32768"
     report = json.loads((run / "report.json").read_text())
     assert report["runs"] == 2 and report["errors"] == 0
@@ -216,3 +218,55 @@ def test_agent_command_with_local_backend(tiny_aems, monkeypatch):
     assert shared.payloads[0]["model"] == "qwen3:4b" and not shared.script
     with pytest.raises(SystemExit, match="Not on any shortlist"):
         cli.main(["agent", "--backend", "ollama", "--cutoff", "2020-12-31", "--drugs", "aspirin"])
+
+    # default for a local model: evidence up front, one call per drug and mode
+    one = FakeOllama([reply(content=json.dumps({"assessments": [assessment("acute kidney injury", 0.5, [])]}))
+                      for _ in range(2)])
+    monkeypatch.setattr(ag, "OllamaClient", lambda *a, **k: one)
+    cli.main(["agent", "--backend", "ollama", "--cutoff", "2020-12-31", "--drugs", "spironolactone",
+              "--num-gpu", "0"])
+    run2 = run.parent / "agent_ollama-qwen3-4b_nothink_ctx32768_evidence-up-front_gpu0"
+    rep2 = json.loads((run2 / "report.json").read_text())
+    assert rep2["runs"] == 2 and rep2["local_model"]["evidence"] == ["none", "prompt"]
+    assert "acute kidney injury: " in one.payloads[1]["messages"][1]["content"] and not one.script
+
+
+def test_evidence_up_front_is_one_enforced_call_with_the_evidence(tmp_path):
+    ans = {"assessments": [assessment("rash", 0.6, ["111", "777"]), assessment("nausea", 0.1, [])]}
+    fake = FakeOllama([reply(content=json.dumps(ans))])
+    out = agent.review_drug("X", ["rash", "nausea", "alopecia"], "2020-12-31", 2, backend(),
+                            cfg(evidence="prompt", num_gpu=0), client=fake)
+    assert len(fake.payloads) == 1 and out["tool_calls"] == 0 and out["evidence"] == "prompt"
+    pl = fake.payloads[0]
+    assert "tools" not in pl and "format" in pl
+    assert pl["options"]["num_gpu"] == 0 and pl["options"]["num_predict"] == 300 + 200 * 3
+    user = pl["messages"][1]["content"]
+    assert "headache" in user                                   # what is already on the label
+    assert "1. rash: 12 reports" in user and "case ids 111, 222" in user
+    assert "3. alopecia: no reports" in user
+    assert "given to you below" in pl["messages"][0]["content"]
+    assert out["cited_ids"] == 2 and out["cited_ids_not_retrieved"] == 1   # 111 was listed, 777 was not
+
+
+def test_tool_phase_replies_are_capped_and_cut_replies_counted():
+    fake = FakeOllama([dict(reply(content="Okay, let's think..." * 50), done_reason="length"),
+                       reply(content=json.dumps({"assessments": [assessment("rash", 0.5, [])]}))])
+    out = agent.review_drug("X", ["rash"], "2020-12-31", 2, backend(), cfg(step_tokens=256), client=fake)
+    assert fake.payloads[0]["options"]["num_predict"] == 256 and out["replies_cut"] == 1
+    assert out["format_retries"] == 1 and out["error"] is None
+
+
+def test_claude_can_get_the_evidence_up_front_too():
+    from tests.test_agent import FakeClient, msg, text
+    fake = FakeClient([msg([text({"assessments": [assessment("rash", 0.5, ["111"])]})], "end_turn")])
+    out = agent.review_drug("X", ["rash"], "2020-12-31", 2, backend(), agent.AgentConfig(evidence="prompt"),
+                            client=fake)
+    assert "tools" not in fake.calls[0] and "1. rash: 12 reports" in fake.calls[0]["messages"][0]["content"]
+    assert out["cited_ids_not_retrieved"] == 0
+
+
+def test_brief_lists_pubmed_when_literature_is_on():
+    b = backend()
+    b.literature = lambda d, e: {"total_hits": 4, "articles": [{"pmid": "321", "title": "Rash after X"}]}
+    brief = b.evidence_brief("X", ["rash"])
+    assert "PubMed hits 4; PMID 321: Rash after X" in brief and b.seen_pmids == {"321"}

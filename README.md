@@ -27,7 +27,7 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 | The same agent on a free local model through Ollama (`--backend ollama`) | `trace_pv/agent.py` | Tested with a scripted fake server and a real local HTTP server |
 
-Run `python -m pytest` to check everything (106 tests, no data, API key or local model needed).
+Run `python -m pytest` to check everything (110 tests, no data, API key or local model needed).
 
 ## How the evaluation works
 
@@ -86,6 +86,7 @@ python -m trace_pv.cli agent --cutoff 2020-12-31 --horizon 2 --max-drugs 5
 ollama pull qwen3:4b
 python -m trace_pv.cli agent --backend ollama --cutoff 2020-12-31 --horizon 2 --max-drugs 5
 #    one drug first to time it: --mode full --drugs <drug key>
+#    on a laptop, try --num-gpu 0 (processor only) if replies come at a few words a second
 
 # 7. Memory-proof test (RQ3); needs reports up to the newest published quarter before the cutoff
 python -m trace_pv.cli download --start 2023Q1 --end 2026Q1
@@ -162,8 +163,9 @@ What differs, and why:
 * Temperature 0 and a fixed seed, so a rerun gives the same answers.
 * The context window is set to 32,768 tokens (`--num-ctx`). Ollama's own default is 4,096, and when a conversation outgrows the window Ollama drops the oldest messages without saying so. Runs that reach the limit are marked as errors.
 * Thinking mode is off unless you pass `--think`; on a laptop processor it multiplies the time per drug.
-* Small models often break the JSON format while they are also calling tools. The agent therefore gathers evidence with tools first. If the final reply does not parse, it asks once more with the format enforced (Ollama's `format`, with the event names fixed to the drug's shortlist) and tools switched off. A run that hits `--max-rounds` (60 by default) ends the same way instead of failing.
-* Every repair is counted in `report.json` under `local_model`: format retries, items dropped or off the shortlist, tool errors, the largest context used and minutes per drug.
+* By default a local model gets the evidence up front (`--evidence prompt`). The code gathers everything the tools would return (the label at the cutoff, then for each event the report counts, the disproportionality scores, who reported it, when, from where, a few case ids, and PubMed hits with `--literature`) and hands it over in the first message. The model then answers in one call, with the format enforced (Ollama's `format`, the event names fixed to the drug's shortlist). The reason: in the first laptop test (tisagenlecleucel, 20 events, qwen3:4b on the processor), the tool-calling version took 70 minutes. The model wrote 5,471 tokens of free-text reasoning at about 2 tokens a second, made no tool calls at all, and cited 9 PubMed ids it had never been given. Report this as a finding: a small local model did not use the tools it was offered.
+* `--evidence tools` keeps the tool-calling loop. Each reply while it calls tools is capped at 1,024 tokens. If the final reply does not parse, the model is asked once more with the format enforced and tools switched off. A run that hits `--max-rounds` (60 by default) ends the same way instead of failing. Claude accepts `--evidence prompt` too, so the two models can be compared on identical input.
+* Every repair is counted in `report.json` under `local_model`: format retries, replies cut at the cap, items dropped or off the shortlist, tool errors, the largest context used and minutes per drug. Citations are not restricted to the listed ids, so invented ones are still counted.
 
 Expect weaker judgement than Claude: a 4-billion-parameter model knows much less pharmacology. The qwen3 models date from 2025, so on the PRAC set (June 2026 onward) they cannot have seen the answers. Record the exact model version (`ollama show qwen3:4b`) and its training cutoff when you report it.
 

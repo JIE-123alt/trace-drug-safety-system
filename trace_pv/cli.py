@@ -524,7 +524,8 @@ def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, l
         report["local_model"] = {
             k: sum(int(r.get(k, 0)) for r in local)
             for k in ("tool_calls", "tool_errors", "format_retries", "hit_round_cap", "context_full",
-                      "dropped_items", "off_list_events", "duplicate_events")}
+                      "replies_cut", "dropped_items", "off_list_events", "duplicate_events")}
+        report["local_model"]["evidence"] = sorted({r.get("evidence", "tools") for r in local})
         report["local_model"]["max_context_tokens"] = max(r.get("max_context_tokens", 0) for r in local)
         report["local_model"]["minutes_per_drug"] = round(
             sum(r["usage"]["seconds"] for r in local) / 60 / len(local), 2)
@@ -624,6 +625,7 @@ def cmd_agent(args, paths):
     local = args.backend == "ollama"
     model = args.model or (ag.DEFAULT_OLLAMA_MODEL if local else ag.DEFAULT_MODEL)
     max_rounds = args.max_rounds or (60 if local else 12)
+    evidence = args.evidence or ("prompt" if local else "tools")
     print(f"{len(drugs)} drugs, {n_events} drug-event pairs, modes: {modes}, model: {model} ({args.backend})")
     if args.dry_run:
         # Rough planning numbers only; measure real usage on a 5-drug pilot first.
@@ -652,6 +654,8 @@ def cmd_agent(args, paths):
         literature = lambda d, e: pubmed.search(d, e, str(cutoff.date()))
     backend = ag.EvidenceBackend(cand, label, lookup, literature)
     run_dir = base / (agent_run_name(args.backend, model, args.effort, args.think, args.num_ctx)
+                      + ("_evidence-up-front" if evidence == "prompt" else "")
+                      + (f"_gpu{args.num_gpu}" if args.num_gpu is not None else "")
                       + ('_lit' if args.literature else '')
                       + ("" if args.shortlist_score == "eb05" else f"_sl-{args.shortlist_score}")
                       + (f"_lane{args.new_kind_lane}" if args.new_kind_lane else "")
@@ -664,7 +668,7 @@ def cmd_agent(args, paths):
     for mode in modes:
         cfg = ag.AgentConfig(model=model, effort=args.effort, no_data=(mode == "no_data"), backend=args.backend,
                              ollama_url=args.ollama_url, num_ctx=args.num_ctx, think=args.think,
-                             max_rounds=max_rounds)
+                             max_rounds=max_rounds, evidence=evidence, num_gpu=args.num_gpu)
         for d in drugs:
             if (d, mode) in done:
                 continue
@@ -766,6 +770,11 @@ def main(argv=None):
     g.add_argument("--think", action="store_true", help="local model: switch on its thinking mode (much slower)")
     g.add_argument("--max-rounds", type=int, default=0, help="tool-call rounds per drug (default 12 Claude, 60 local)")
     g.add_argument("--drugs", default=None, help="comma list of drug keys to review instead of the first --max-drugs")
+    g.add_argument("--evidence", default=None, choices=["tools", "prompt"],
+                   help="tools: the model fetches evidence with tool calls; prompt: the same evidence is handed over "
+                        "up front and the model answers in one call (default tools for Claude, prompt for local)")
+    g.add_argument("--num-gpu", type=int, default=None,
+                   help="local model: layers on the graphics chip; 0 = processor only (can be faster on laptops)")
     g.add_argument("--mode", default="both", choices=["both", "full", "no_data"])
     g.add_argument("--per-drug", type=int, default=20, help="events per drug on the shortlist")
     g.add_argument("--shortlist-score", default="eb05",

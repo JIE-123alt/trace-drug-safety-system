@@ -93,6 +93,22 @@ Cite in evidence_case_ids only case ids, and in evidence_pmids only PubMed ids, 
 
 When you have assessed every event on the shortlist, reply with the JSON object only."""
 
+SYSTEM_EVIDENCE = """You are TRACE, a pharmacovigilance assistant that reviews candidate drug-harm pairs for a human safety reviewer. You do not give clinical advice and you never claim a pair is causal.
+
+Today's date for this task is {cutoff}. You can only see adverse-event reports received up to that date and the EU product label as it stood on that date. Do not use anything you may know about events after {cutoff}.
+
+For one drug you are given a shortlist of adverse events that are NOT on its EU label yet. For each event, estimate the probability that regulators will add it to the official product label within {horizon:g} years of {cutoff}.
+
+The evidence is given to you below the shortlist: the events already on the label at {cutoff} (use them to spot events that are a rewording or close relative of something already labelled, which are not new harms), and for each candidate event its report counts, disproportionality scores (PRR, ROR, BCPNN IC025, EBGM/EB05), who reported it, when, from where, and some case ids{literature_note}.
+
+Abstain when the evidence cannot support a judgement, for example: very few reports; the event is more plausibly the disease being treated, a complication of the indication, or a product-use or administration problem; most reports come from one source in a short burst; or the event is a near-synonym of a labelled event. Give the reason.
+
+Confidence must be a calibrated probability between 0 and 1, not a score. Among all pairs you give 0.2, about one in five should later be labelled.
+
+Cite in evidence_case_ids only case ids, and in evidence_pmids only PubMed ids, listed in the evidence below. Name in statistics_used only statistics listed there. Keep each rationale under 60 words.
+
+Reply with the JSON object only."""
+
 SYSTEM_NO_DATA = """You are TRACE, a pharmacovigilance assistant. You do not give clinical advice and you never claim a pair is causal.
 
 Today's date for this task is {cutoff}. For one drug you are given a list of adverse events that are NOT on its EU label yet. You have no reports, statistics or label text: judge from your general knowledge only.
@@ -183,6 +199,44 @@ class EvidenceBackend:
         self.seen_pmids.update(a["pmid"] for a in out.get("articles", []))
         return out
 
+    def evidence_brief(self, drug: str, events: list[str], max_ids: int = 5, max_articles: int = 3) -> str:
+        """All the evidence the tools would return, as compact text, for a
+        model that is given it up front instead of fetching it. The case ids
+        and PubMed ids listed here count as retrieved for the citation check."""
+        lab = self.get_label_events(drug)["labelled_events"]
+        lines = [f"Events already on the EU label ({len(lab)}): " + ("; ".join(x["event"] for x in lab) or "none"),
+                 "", "Evidence for each candidate event:"]
+        for i, e in enumerate(events, 1):
+            st = self.get_statistics(drug, e)
+            if "error" in st:
+                lines.append(f"{i}. {e}: no reports up to the cutoff.")
+                continue
+            part = [f"{i}. {e}: {st['a']} reports (drug total {st['n_drug']}, event total {st['n_event']})",
+                    f"EB05 {st['eb05']}, EBGM {st['ebgm']}, IC025 {st['ic025']}, PRR {st['prr']}, "
+                    f"ROR lower {st['ror_95ci'][0]}",
+                    "signals met: " + (", ".join(st["signals_met"]) or "none")]
+            if self.case_lookup is not None:
+                cases = self.case_lookup(drug, e.strip().lower())
+                if len(cases):
+                    dates = pd.to_datetime(cases["init_fda_dt"].astype(str), format="%Y%m%d", errors="coerce")
+                    top = lambda col: ", ".join(f"{k} {v}" for k, v in
+                                                cases[col].fillna("unknown").astype(str).value_counts().head(3).items())
+                    ids = [str(x) for x in cases["caseid"].head(max_ids)]
+                    self.seen_case_ids.update(ids)
+                    part += [f"first report {dates.min().date() if dates.notna().any() else 'unknown'}, "
+                             f"latest {dates.max().date() if dates.notna().any() else 'unknown'}"
+                             + (f" (of the first {len(cases)})" if len(cases) < st["a"] else ""),
+                             "reporters " + top("occp_cod") if "occp_cod" in cases else "",
+                             "countries " + top("reporter_country") if "reporter_country" in cases else "",
+                             "case ids " + ", ".join(ids)]
+            if self.literature is not None:
+                lit = self.search_literature(drug, e)
+                arts = lit.get("articles", [])[:max_articles]
+                part.append(f"PubMed hits {lit.get('total_hits', 0)}"
+                            + "".join(f"; PMID {a['pmid']}: {a['title'][:120]}" for a in arts))
+            lines.append("; ".join(x for x in part if x))
+        return "\n".join(lines)
+
     def tools(self) -> list[dict]:
         return TOOLS + ([LITERATURE_TOOL] if self.literature is not None else [])
 
@@ -202,11 +256,14 @@ class AgentConfig:
     use_fallbacks: bool = True     # server-side refusal fallback (beta)
     no_data: bool = False          # RQ3 control: no tools at all
     backend: str = "anthropic"     # or "ollama": a local model on this machine
+    evidence: str = "tools"        # or "prompt": the same evidence handed over up front, one answer call
     ollama_url: str = OLLAMA_URL
     num_ctx: int = 32768           # Ollama's default (4096) would silently cut the conversation
     think: bool = False            # thinking mode for local models that have one (slow on a CPU)
     seed: int = 7                  # with temperature 0, repeat runs give the same answers
     timeout_s: float = 3600.0      # one local request on a laptop CPU can take minutes
+    num_gpu: int | None = None     # Ollama layers on the GPU; 0 = processor only. None lets Ollama decide
+    step_tokens: int = 1024        # local model: reply cap while it is calling tools
 
 
 def _client():
@@ -238,11 +295,11 @@ def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
         return _review_drug_ollama(drug, events, cutoff, horizon, backend, cfg, log_path, client)
     client = client or _client()
     no_data = cfg.no_data or backend is None
-    system, user = _prompts(drug, events, cutoff, horizon, no_data)
-    messages: list = [{"role": "user", "content": user}]
-    tools = None if no_data else backend.tools()
     if backend is not None:
         backend.seen_case_ids, backend.seen_pmids = set(), set()
+    system, user = _prompts(drug, events, cutoff, horizon, no_data, backend, cfg.evidence)
+    messages: list = [{"role": "user", "content": user}]
+    tools = None if no_data or cfg.evidence == "prompt" else backend.tools()
     usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0}
     log = open(log_path, "a") if log_path else None
     rounds, response = 0, None
@@ -288,10 +345,16 @@ def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
     return _result(drug, no_data, cfg, parsed, error, rounds, usage, backend)
 
 
-def _prompts(drug: str, events: list[str], cutoff: str, horizon: float, no_data: bool) -> tuple[str, str]:
-    system = (SYSTEM_NO_DATA if no_data else SYSTEM_FULL).format(cutoff=cutoff, horizon=horizon)
+def _prompts(drug: str, events: list[str], cutoff: str, horizon: float, no_data: bool,
+             backend: EvidenceBackend | None = None, evidence: str = "tools") -> tuple[str, str]:
     user = f"Drug: {drug}\nCandidate events (not on the label at {cutoff}):\n" + "\n".join(f"- {e}" for e in events)
-    return system, user
+    if no_data:
+        return SYSTEM_NO_DATA.format(cutoff=cutoff, horizon=horizon), user
+    if evidence == "prompt":
+        note = ", and PubMed articles indexed by the cutoff" if backend.literature is not None else ""
+        system = SYSTEM_EVIDENCE.format(cutoff=cutoff, horizon=horizon, literature_note=note)
+        return system, user + "\n\n" + backend.evidence_brief(drug, events)
+    return SYSTEM_FULL.format(cutoff=cutoff, horizon=horizon), user
 
 
 def _run_tool(backend: EvidenceBackend, drug: str, name: str, args: dict) -> tuple[str, bool]:
@@ -313,9 +376,9 @@ def _run_tool(backend: EvidenceBackend, drug: str, name: str, args: dict) -> tup
         return f"Error: {e}", True
 
 
-def _result(drug, no_data, cfg, parsed, error, rounds, usage, evidence, **extra) -> dict:
-    seen = evidence.seen_case_ids if evidence is not None else set()
-    seen_p = evidence.seen_pmids if evidence is not None else set()
+def _result(drug, no_data, cfg, parsed, error, rounds, usage, ev_backend, **extra) -> dict:
+    seen = ev_backend.seen_case_ids if ev_backend is not None else set()
+    seen_p = ev_backend.seen_pmids if ev_backend is not None else set()
     cited = [str(cid) for a in parsed for cid in a.get("evidence_case_ids", [])]
     cited_p = [str(p) for a in parsed for p in a.get("evidence_pmids", [])]
     return {
@@ -443,24 +506,29 @@ def _review_drug_ollama(drug: str, events: list[str], cutoff: str, horizon: floa
     that reaches max_rounds also ends with that request instead of failing."""
     client = client or OllamaClient(cfg.ollama_url, cfg.timeout_s)
     no_data = cfg.no_data or backend is None
-    system, user = _prompts(drug, events, cutoff, horizon, no_data)
-    messages: list = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    tools = None if no_data else _ollama_tools(backend.tools())
     if backend is not None:
         backend.seen_case_ids, backend.seen_pmids = set(), set()
+    one_call = no_data or cfg.evidence == "prompt"
+    system, user = _prompts(drug, events, cutoff, horizon, no_data, backend, cfg.evidence)
+    messages: list = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    tools = None if one_call else _ollama_tools(backend.tools())
     schema = output_schema(events)
     options = {"temperature": 0, "seed": cfg.seed, "num_ctx": cfg.num_ctx}
+    if cfg.num_gpu is not None:
+        options["num_gpu"] = cfg.num_gpu
+    answer_tokens = 300 + 200 * len(events)  # room for every assessment; stops a runaway reply
     usage = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0,
              "seconds": 0.0, "prompt_seconds": 0.0, "generate_seconds": 0.0}
     info = {"backend": "ollama", "tool_calls": 0, "tool_errors": 0, "format_retries": 0,
-            "hit_round_cap": False, "max_context_tokens": 0, "context_full": False}
+            "hit_round_cap": False, "max_context_tokens": 0, "context_full": False, "replies_cut": 0,
+            "evidence": "none" if no_data else cfg.evidence}
     log = open(log_path, "a") if log_path else None
     calls_made, send_think = 0, True
 
     def call(enforce_format: bool) -> dict:
         nonlocal calls_made, send_think
-        payload = {"model": cfg.model, "messages": messages, "stream": False, "options": options,
-                   "keep_alive": "30m"}
+        payload = {"model": cfg.model, "messages": messages, "stream": False, "keep_alive": "30m",
+                   "options": {**options, "num_predict": answer_tokens if enforce_format else cfg.step_tokens}}
         if send_think:  # explicit, because some local models think by default when it is left out
             payload["think"] = cfg.think
         if enforce_format:
@@ -485,6 +553,8 @@ def _review_drug_ollama(drug: str, events: list[str], cutoff: str, horizon: floa
         usage["prompt_seconds"] += round((r.get("prompt_eval_duration") or 0) / 1e9, 3)
         usage["generate_seconds"] += round((r.get("eval_duration") or 0) / 1e9, 3)
         info["max_context_tokens"] = max(info["max_context_tokens"], p + g)
+        if r.get("done_reason") == "length":
+            info["replies_cut"] += 1
         if p + g >= cfg.num_ctx - 64:   # Ollama drops the oldest messages once the window is full
             info["context_full"] = True
         if log:
@@ -497,7 +567,7 @@ def _review_drug_ollama(drug: str, events: list[str], cutoff: str, horizon: floa
 
     rounds, error, parsed, notes = 0, None, None, {}
     try:
-        if no_data:
+        if one_call:
             text = call(enforce_format=True)["message"].get("content", "")
         else:
             while True:
@@ -525,7 +595,7 @@ def _review_drug_ollama(drug: str, events: list[str], cutoff: str, horizon: floa
                     info["tool_errors"] += int(failed)
                 rounds += 1
         parsed, notes = parse_assessments(text, events)
-        if parsed is None and not no_data:
+        if parsed is None and not one_call:
             info["format_retries"] += 1
             if text:
                 messages.append({"role": "assistant", "content": text})

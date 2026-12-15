@@ -278,3 +278,38 @@ def test_answer_cut_at_the_cap_keeps_its_complete_items():
     out, notes = agent.parse_assessments(cut, ["rash", "nausea"])
     assert [a["event"] for a in out] == ["rash"] and notes["truncated_salvaged"] == 1
     assert agent.parse_assessments('{"assessments": [{"event": "ra', ["rash"])[0] is None
+
+
+def test_batches_share_the_label_prefix_and_merge_into_one_result():
+    events = ["rash", "nausea", "cough"]
+    fake = FakeOllama([
+        reply(content=json.dumps({"assessments": [assessment("rash", 0.6, ["111"]), assessment("nausea", 0.1, [])]}),
+              p=900, g=300),
+        reply(content="garbage"),                                   # second batch fails to parse
+    ])
+    out = agent.review_drug("X", events, "2020-12-31", 2, backend(), cfg(evidence="prompt", batch_size=2),
+                            client=fake)
+    assert len(fake.payloads) == 2 and out["batches"] == 2
+    u1, u2 = (p["messages"][1]["content"] for p in fake.payloads)
+    prefix = "Drug: X\n\nEvents already on the EU label (1): headache\n\n"
+    assert u1.startswith(prefix) and u2.startswith(prefix)
+    assert "- cough" in u2 and "- rash" not in u2 and "1. cough: 30 reports" in u2
+    enum1 = fake.payloads[0]["format"]["properties"]["assessments"]["items"]["properties"]["event"]["enum"]
+    assert enum1 == ["rash", "nausea"] and fake.payloads[1]["options"]["num_predict"] == 300 + 300 * 1
+    assert [a["event"] for a in out["assessments"]] == ["rash", "nausea"]
+    assert out["error"] == "batch 2: unparseable output" and out["cited_ids_not_retrieved"] == 0
+    assert out["usage"]["input_tokens"] == 1400 and out["max_context_tokens"] == 1200
+
+
+def test_batching_leaves_the_tool_loop_alone():
+    fake = FakeOllama([reply(content=json.dumps({"assessments": [assessment("rash", 0.5, [])]}))])
+    out = agent.review_drug("X", ["rash", "nausea"], "2020-12-31", 2, backend(), cfg(batch_size=1), client=fake)
+    assert len(fake.payloads) == 1 and "tools" in fake.payloads[0] and "batches" not in out
+
+
+def test_no_data_control_can_be_batched_for_claude_too():
+    from tests.test_agent import FakeClient, msg, text
+    fake = FakeClient([msg([text({"assessments": [assessment(e, 0.2, [])]})], "end_turn") for e in ("rash", "nausea")])
+    out = agent.review_drug("X", ["rash", "nausea"], "2020-12-31", 2, None,
+                            agent.AgentConfig(no_data=True, batch_size=1), client=fake)
+    assert len(fake.calls) == 2 and out["batches"] == 2 and len(out["assessments"]) == 2 and out["error"] is None

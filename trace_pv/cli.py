@@ -656,6 +656,7 @@ def cmd_agent(args, paths):
     run_dir = base / (agent_run_name(args.backend, model, args.effort, args.think, args.num_ctx)
                       + ("_evidence-up-front" if evidence == "prompt" else "")
                       + (f"_gpu{args.num_gpu}" if args.num_gpu is not None else "")
+                      + (f"_batch{args.batch_size}" if args.batch_size else "")
                       + ('_lit' if args.literature else '')
                       + ("" if args.shortlist_score == "eb05" else f"_sl-{args.shortlist_score}")
                       + (f"_lane{args.new_kind_lane}" if args.new_kind_lane else "")
@@ -668,7 +669,8 @@ def cmd_agent(args, paths):
     for mode in modes:
         cfg = ag.AgentConfig(model=model, effort=args.effort, no_data=(mode == "no_data"), backend=args.backend,
                              ollama_url=args.ollama_url, num_ctx=args.num_ctx, think=args.think,
-                             max_rounds=max_rounds, evidence=evidence, num_gpu=args.num_gpu)
+                             max_rounds=max_rounds, evidence=evidence, num_gpu=args.num_gpu,
+                             batch_size=args.batch_size)
         for d in drugs:
             if (d, mode) in done:
                 continue
@@ -773,6 +775,9 @@ def main(argv=None):
     g.add_argument("--evidence", default=None, choices=["tools", "prompt"],
                    help="tools: the model fetches evidence with tool calls; prompt: the same evidence is handed over "
                         "up front and the model answers in one call (default tools for Claude, prompt for local)")
+    g.add_argument("--batch-size", type=int, default=0,
+                   help="evidence up front or no-data: review this many events per call (0 = all at once); "
+                        "short calls are much faster for a local model on a laptop")
     g.add_argument("--num-gpu", type=int, default=None,
                    help="local model: layers on the graphics chip; 0 = processor only (can be faster on laptops)")
     g.add_argument("--mode", default="both", choices=["both", "full", "no_data"])

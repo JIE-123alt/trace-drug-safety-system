@@ -36,7 +36,7 @@ import re
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -203,9 +203,14 @@ class EvidenceBackend:
         """All the evidence the tools would return, as compact text, for a
         model that is given it up front instead of fetching it. The case ids
         and PubMed ids listed here count as retrieved for the citation check."""
+        return self.label_section(drug) + "\n\n" + self.events_section(drug, events, max_ids, max_articles)
+
+    def label_section(self, drug: str) -> str:
         lab = self.get_label_events(drug)["labelled_events"]
-        lines = [f"Events already on the EU label ({len(lab)}): " + ("; ".join(x["event"] for x in lab) or "none"),
-                 "", "Evidence for each candidate event:"]
+        return f"Events already on the EU label ({len(lab)}): " + ("; ".join(x["event"] for x in lab) or "none")
+
+    def events_section(self, drug: str, events: list[str], max_ids: int = 5, max_articles: int = 3) -> str:
+        lines = ["Evidence for each candidate event:"]
         for i, e in enumerate(events, 1):
             st = self.get_statistics(drug, e)
             if "error" in st:
@@ -264,6 +269,7 @@ class AgentConfig:
     timeout_s: float = 3600.0      # one local request on a laptop CPU can take minutes
     num_gpu: int | None = None     # Ollama layers on the GPU; 0 = processor only. None lets Ollama decide
     step_tokens: int = 1024        # local model: reply cap while it is calling tools
+    batch_size: int = 0            # one-call reviews: events per call (0 = the whole shortlist at once)
 
 
 def _client():
@@ -290,7 +296,21 @@ def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
                 backend: EvidenceBackend | None, cfg: AgentConfig,
                 log_path: Path | None = None, client=None) -> dict:
     """Run the agent on one drug's shortlist. Returns parsed assessments plus
-    run metadata (tokens, rounds, stop reason, citation validity)."""
+    run metadata (tokens, rounds, stop reason, citation validity).
+
+    With cfg.batch_size = k, a one-call review (no-data control, or evidence
+    given up front) is split into batches of k events, each a separate call
+    with the same label and instructions. A local model slows down sharply as
+    its input grows, so short batches are much faster on a laptop. Events are
+    then judged k at a time instead of all together; report that."""
+    one_call = cfg.no_data or backend is None or cfg.evidence == "prompt"
+    if cfg.batch_size and one_call and len(events) > cfg.batch_size:
+        single = replace(cfg, batch_size=0)
+        if cfg.backend == "ollama" and client is None:
+            client = OllamaClient(cfg.ollama_url, cfg.timeout_s)
+        parts = [review_drug(drug, events[i:i + cfg.batch_size], cutoff, horizon, backend, single, log_path, client)
+                 for i in range(0, len(events), cfg.batch_size)]
+        return _merge_batches(parts)
     if cfg.backend == "ollama":
         return _review_drug_ollama(drug, events, cutoff, horizon, backend, cfg, log_path, client)
     client = client or _client()
@@ -345,16 +365,41 @@ def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
     return _result(drug, no_data, cfg, parsed, error, rounds, usage, backend)
 
 
+def _merge_batches(parts: list[dict]) -> dict:
+    """One result per drug from its batches: lists joined, counts summed,
+    largest context kept, flags combined, errors listed by batch."""
+    out = dict(parts[0])
+    out["assessments"] = [a for p in parts for a in p["assessments"]]
+    out["usage"] = {k: round(sum(p["usage"].get(k, 0) for p in parts), 3) for k in parts[0]["usage"]}
+    for k, v in parts[0].items():
+        if k in ("assessments", "usage", "error", "drug", "mode", "model", "evidence", "backend"):
+            continue
+        vals = [p.get(k, 0) for p in parts]
+        if isinstance(v, bool):
+            out[k] = any(vals)
+        elif k == "max_context_tokens":
+            out[k] = max(vals)
+        elif isinstance(v, (int, float)):
+            out[k] = sum(vals)
+    errs = [f"batch {i + 1}: {p['error']}" for i, p in enumerate(parts) if p["error"]]
+    out["error"] = "; ".join(errs) or None
+    out["batches"] = len(parts)
+    return out
+
+
 def _prompts(drug: str, events: list[str], cutoff: str, horizon: float, no_data: bool,
              backend: EvidenceBackend | None = None, evidence: str = "tools") -> tuple[str, str]:
-    user = f"Drug: {drug}\nCandidate events (not on the label at {cutoff}):\n" + "\n".join(f"- {e}" for e in events)
+    listing = f"Candidate events (not on the label at {cutoff}):\n" + "\n".join(f"- {e}" for e in events)
     if no_data:
-        return SYSTEM_NO_DATA.format(cutoff=cutoff, horizon=horizon), user
+        return SYSTEM_NO_DATA.format(cutoff=cutoff, horizon=horizon), f"Drug: {drug}\n" + listing
     if evidence == "prompt":
         note = ", and PubMed articles indexed by the cutoff" if backend.literature is not None else ""
         system = SYSTEM_EVIDENCE.format(cutoff=cutoff, horizon=horizon, literature_note=note)
-        return system, user + "\n\n" + backend.evidence_brief(drug, events)
-    return SYSTEM_FULL.format(cutoff=cutoff, horizon=horizon), user
+        # The label comes first so that, when a drug is reviewed in batches, every
+        # batch starts with the same text and a local server can reuse it.
+        return system, (f"Drug: {drug}\n\n{backend.label_section(drug)}\n\n{listing}\n\n"
+                        + backend.events_section(drug, events))
+    return SYSTEM_FULL.format(cutoff=cutoff, horizon=horizon), f"Drug: {drug}\n" + listing
 
 
 def _run_tool(backend: EvidenceBackend, drug: str, name: str, args: dict) -> tuple[str, bool]:

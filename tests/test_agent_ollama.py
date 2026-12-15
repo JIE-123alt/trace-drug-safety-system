@@ -313,3 +313,43 @@ def test_no_data_control_can_be_batched_for_claude_too():
     out = agent.review_drug("X", ["rash", "nausea"], "2020-12-31", 2, None,
                             agent.AgentConfig(no_data=True, batch_size=1), client=fake)
     assert len(fake.calls) == 2 and out["batches"] == 2 and len(out["assessments"]) == 2 and out["error"] is None
+
+
+def cut(content):
+    return dict(reply(content=content), done_reason="length")
+
+
+def test_events_lost_to_a_cut_answer_are_asked_again():
+    full = json.dumps({"assessments": [assessment("rash", 0.6, []), assessment("nausea", 0.2, [])]})
+    fake = FakeOllama([
+        cut(full[: full.index('"nausea"') + 10]),                   # rash survives, nausea and cough lost
+        reply(content=json.dumps({"assessments": [assessment("nausea", 0.3, []), assessment("cough", 0.1, [])]})),
+    ])
+    out = agent.review_drug("X", ["rash", "nausea", "cough"], "2020-12-31", 2, backend(), cfg(evidence="prompt"),
+                            client=fake)
+    assert [a["event"] for a in out["assessments"]] == ["rash", "nausea", "cough"]
+    assert out["recovered_events"] == 2 and out["recovery_calls"] == 1 and out["error"] is None
+    assert out["replies_cut"] == 1 and out["truncated_salvaged"] == 1
+    second = fake.payloads[1]["messages"][1]["content"]
+    assert "- nausea" in second and "- cough" in second and "- rash" not in second
+
+
+def test_nothing_salvaged_is_asked_again_in_halves_and_depth_is_limited():
+    ev = ["rash", "nausea", "cough", "alopecia"]
+    fake = FakeOllama([cut('{"assessments": [{"event": "ra'),     # nothing usable
+                       cut('{"assessments": [{"event": "ra'),     # first half cut again
+                       cut('{"assessments": [{"event": "ra'),     # its halves are cut too: depth limit
+                       cut('{"assessments": [{"event": "na'),
+                       reply(content=json.dumps({"assessments": [assessment("cough", 0.2, []),
+                                                                 assessment("alopecia", 0.1, [])]}))])
+    out = agent.review_drug("X", ev, "2020-12-31", 2, backend(), cfg(evidence="prompt"), client=fake)
+    assert not fake.script and [a["event"] for a in out["assessments"]] == ["cough", "alopecia"]
+    assert out["recovered_events"] == 2 and out["recovery_calls"] == 4
+    assert out["error"] == "answer cut off; no answer for: rash, nausea"
+    assert out["first_try_error"].startswith("unparseable")
+
+
+def test_local_schema_limits_cited_ids():
+    props = agent.output_schema(["rash"])["properties"]["assessments"]["items"]["properties"]
+    assert props["evidence_case_ids"]["maxItems"] == 3 and props["evidence_pmids"]["maxItems"] == 3
+    assert "maxItems" not in json.dumps(agent.OUTPUT_SCHEMA)      # Claude's schema is unchanged

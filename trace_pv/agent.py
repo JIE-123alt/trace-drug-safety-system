@@ -89,7 +89,7 @@ Abstain when the evidence cannot support a judgement, for example: very few repo
 
 Confidence must be a calibrated probability between 0 and 1, not a score. Among all pairs you give 0.2, about one in five should later be labelled.
 
-Cite in evidence_case_ids only case ids, and in evidence_pmids only PubMed ids, that a tool returned to you in this conversation. Name in statistics_used only statistics you retrieved. Keep each rationale under 60 words.
+Cite in evidence_case_ids only case ids, and in evidence_pmids only PubMed ids, that a tool returned to you in this conversation. Name in statistics_used only statistics you retrieved. Cite at most 3 case ids per event. Leave abstain_reason empty unless you abstain. Keep each rationale under 40 words.
 
 When you have assessed every event on the shortlist, reply with the JSON object only."""
 
@@ -105,7 +105,7 @@ Abstain when the evidence cannot support a judgement, for example: very few repo
 
 Confidence must be a calibrated probability between 0 and 1, not a score. Among all pairs you give 0.2, about one in five should later be labelled.
 
-Cite in evidence_case_ids only case ids, and in evidence_pmids only PubMed ids, listed in the evidence below. Name in statistics_used only statistics listed there. Keep each rationale under 60 words.
+Cite in evidence_case_ids only case ids, and in evidence_pmids only PubMed ids, listed in the evidence below. Name in statistics_used only statistics listed there. Cite at most 3 case ids per event. Leave abstain_reason empty unless you abstain. Keep each rationale under 40 words.
 
 Reply with the JSON object only."""
 
@@ -113,7 +113,7 @@ SYSTEM_NO_DATA = """You are TRACE, a pharmacovigilance assistant. You do not giv
 
 Today's date for this task is {cutoff}. For one drug you are given a list of adverse events that are NOT on its EU label yet. You have no reports, statistics or label text: judge from your general knowledge only.
 
-For each event, estimate the probability that regulators will add it to the official product label within {horizon:g} years of {cutoff}. Abstain where you cannot judge, and say why. Confidence must be a calibrated probability between 0 and 1. Leave evidence_case_ids, evidence_pmids and statistics_used empty. Keep each rationale under 60 words.
+For each event, estimate the probability that regulators will add it to the official product label within {horizon:g} years of {cutoff}. Abstain where you cannot judge, and say why. Confidence must be a calibrated probability between 0 and 1. Leave evidence_case_ids, evidence_pmids and statistics_used empty. Leave abstain_reason empty unless you abstain. Keep each rationale under 40 words.
 
 Reply with the JSON object only."""
 
@@ -199,7 +199,7 @@ class EvidenceBackend:
         self.seen_pmids.update(a["pmid"] for a in out.get("articles", []))
         return out
 
-    def evidence_brief(self, drug: str, events: list[str], max_ids: int = 5, max_articles: int = 3) -> str:
+    def evidence_brief(self, drug: str, events: list[str], max_ids: int = 3, max_articles: int = 3) -> str:
         """All the evidence the tools would return, as compact text, for a
         model that is given it up front instead of fetching it. The case ids
         and PubMed ids listed here count as retrieved for the citation check."""
@@ -209,7 +209,7 @@ class EvidenceBackend:
         lab = self.get_label_events(drug)["labelled_events"]
         return f"Events already on the EU label ({len(lab)}): " + ("; ".join(x["event"] for x in lab) or "none")
 
-    def events_section(self, drug: str, events: list[str], max_ids: int = 5, max_articles: int = 3) -> str:
+    def events_section(self, drug: str, events: list[str], max_ids: int = 3, max_articles: int = 3) -> str:
         lines = ["Evidence for each candidate event:"]
         for i, e in enumerate(events, 1):
             st = self.get_statistics(drug, e)
@@ -294,7 +294,7 @@ def _call(client, cfg: AgentConfig, system: str, messages: list, tools: list | N
 
 def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
                 backend: EvidenceBackend | None, cfg: AgentConfig,
-                log_path: Path | None = None, client=None) -> dict:
+                log_path: Path | None = None, client=None, _depth: int = 0) -> dict:
     """Run the agent on one drug's shortlist. Returns parsed assessments plus
     run metadata (tokens, rounds, stop reason, citation validity).
 
@@ -312,7 +312,9 @@ def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
                  for i in range(0, len(events), cfg.batch_size)]
         return _merge_batches(parts)
     if cfg.backend == "ollama":
-        return _review_drug_ollama(drug, events, cutoff, horizon, backend, cfg, log_path, client)
+        res = _review_drug_ollama(drug, events, cutoff, horizon, backend, cfg, log_path, client)
+        return _recover_cut(res, drug, events, cutoff, horizon, backend, cfg, log_path, client, _depth) \
+            if one_call else res
     client = client or _client()
     no_data = cfg.no_data or backend is None
     if backend is not None:
@@ -365,21 +367,49 @@ def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
     return _result(drug, no_data, cfg, parsed, error, rounds, usage, backend)
 
 
+def _recover_cut(res: dict, drug, events, cutoff, horizon, backend, cfg, log_path, client, depth: int) -> dict:
+    """An answer cut off at the reply cap loses its last events. Ask again for
+    just those (in halves if nothing came back at all), at most twice deep,
+    so a long-winded reply costs time instead of losing true harms."""
+    if not res.get("replies_cut") or depth >= 2:
+        return res
+    got = {a["event"].strip().lower() for a in res["assessments"]}
+    missing = [e for e in events if e.strip().lower() not in got]
+    if not missing:
+        return res
+    size = len(missing) if len(missing) < len(events) else max(1, (len(missing) + 1) // 2)
+    single = replace(cfg, batch_size=0)
+    again = [review_drug(drug, missing[i:i + size], cutoff, horizon, backend, single, log_path, client, depth + 1)
+             for i in range(0, len(missing), size)]
+    out = _merge_batches([res] + again)
+    out.pop("batches", None)
+    back = {a["event"].strip().lower() for p in again for a in p["assessments"]}
+    still = [e for e in missing if e.strip().lower() not in back]
+    other = [p["error"] for p in again
+             if p["error"] and not p["error"].startswith(("unparseable", "answer cut off"))]
+    out["error"] = "; ".join(other + ([f"answer cut off; no answer for: {', '.join(still)}"] if still else [])) or None
+    out["first_try_error"] = res["error"]
+    out["recovery_calls"] = len(again) + sum(p.get("recovery_calls", 0) for p in again)
+    out["recovered_events"] = len(missing) - len(still)
+    return out
+
+
 def _merge_batches(parts: list[dict]) -> dict:
     """One result per drug from its batches: lists joined, counts summed,
     largest context kept, flags combined, errors listed by batch."""
     out = dict(parts[0])
     out["assessments"] = [a for p in parts for a in p["assessments"]]
     out["usage"] = {k: round(sum(p["usage"].get(k, 0) for p in parts), 3) for k in parts[0]["usage"]}
-    for k, v in parts[0].items():
-        if k in ("assessments", "usage", "error", "drug", "mode", "model", "evidence", "backend"):
+    keys = dict.fromkeys(k for p in parts for k in p)
+    for k in keys:
+        if k in ("assessments", "usage", "error", "drug", "mode", "model", "evidence", "backend", "first_try_error"):
             continue
         vals = [p.get(k, 0) for p in parts]
-        if isinstance(v, bool):
-            out[k] = any(vals)
+        if any(isinstance(v, bool) for v in vals):
+            out[k] = any(bool(v) for v in vals)
         elif k == "max_context_tokens":
             out[k] = max(vals)
-        elif isinstance(v, (int, float)):
+        elif all(isinstance(v, (int, float)) for v in vals):
             out[k] = sum(vals)
     errs = [f"batch {i + 1}: {p['error']}" for i, p in enumerate(parts) if p["error"]]
     out["error"] = "; ".join(errs) or None
@@ -485,7 +515,10 @@ def output_schema(events: list[str]) -> dict:
     """OUTPUT_SCHEMA with the event names fixed to this drug's shortlist, so a
     small model cannot misspell or invent an event when the format is enforced."""
     schema = json.loads(json.dumps(OUTPUT_SCHEMA))
-    schema["properties"]["assessments"]["items"]["properties"]["event"] = {"type": "string", "enum": list(events)}
+    props = schema["properties"]["assessments"]["items"]["properties"]
+    props["event"] = {"type": "string", "enum": list(events)}
+    for k in ("evidence_case_ids", "evidence_pmids"):
+        props[k] = {**props[k], "maxItems": 3}  # long id lists were what pushed answers past the reply cap
     return schema
 
 

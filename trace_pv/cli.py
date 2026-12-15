@@ -524,7 +524,8 @@ def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, l
         report["local_model"] = {
             k: sum(int(r.get(k, 0)) for r in local)
             for k in ("tool_calls", "tool_errors", "format_retries", "hit_round_cap", "context_full",
-                      "replies_cut", "truncated_salvaged", "dropped_items", "off_list_events", "duplicate_events")}
+                      "replies_cut", "truncated_salvaged", "recovery_calls", "recovered_events",
+                      "dropped_items", "off_list_events", "duplicate_events")}
         report["local_model"]["evidence"] = sorted({r.get("evidence", "tools") for r in local})
         report["local_model"]["max_context_tokens"] = max(r.get("max_context_tokens", 0) for r in local)
         report["local_model"]["minutes_per_drug"] = round(

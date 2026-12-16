@@ -27,7 +27,7 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 | The same agent on a free local model through Ollama (`--backend ollama`) | `trace_pv/agent.py` | Tested with a scripted fake server and a real local HTTP server |
 
-Run `python -m pytest` to check everything (117 tests, no data, API key or local model needed).
+Run `python -m pytest` to check everything (118 tests, no data, API key or local model needed).
 
 ## How the evaluation works
 
@@ -87,6 +87,8 @@ ollama pull qwen3:4b
 python -m trace_pv.cli agent --backend ollama --cutoff 2020-12-31 --horizon 2 --max-drugs 5
 #    one drug first to time it: --mode full --drugs <drug key>
 #    on a laptop, add --batch-size 5 --num-gpu 0 (short calls, processor only)
+#    a fairer sample than the first drugs alphabetically: --sample 30 --sample-positive 20 --seed 7
+#    (20 drugs whose shortlist holds a later-labelled harm, 10 without; sample.json records the strata)
 
 # 7. Memory-proof test (RQ3); needs reports up to the newest published quarter before the cutoff
 python -m trace_pv.cli download --start 2023Q1 --end 2026Q1

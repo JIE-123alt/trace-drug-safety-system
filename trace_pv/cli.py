@@ -566,6 +566,32 @@ def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, l
     print(table.to_string(index=False))
 
 
+def sample_drugs(lists: dict[str, list[str]], cand: pd.DataFrame, n: int, n_positive: int,
+                 seed: int = 7) -> tuple[list[str], dict]:
+    """A seeded random sample of drugs for an agent run, stratified by whether
+    the drug's shortlist holds at least one later-labelled harm. Most
+    shortlists hold none, so a plain random sample (or the first drugs
+    alphabetically) leaves too few harms to measure anything. The strata
+    sizes are recorded, so rates can be reweighted to the full set."""
+    lab = cand.set_index(["drug_key", "event"])["label"]
+    lab = lab[~lab.index.duplicated()]
+    hits = {d: int(sum(int(lab.get((d, e), 0)) for e in evs)) for d, evs in lists.items()}
+    pos = sorted(d for d, h in hits.items() if h > 0)
+    neg = sorted(d for d, h in hits.items() if h == 0)
+    rng = np.random.default_rng(seed)
+    k_pos = min(n_positive, len(pos), n)
+    k_neg = min(n - k_pos, len(neg))
+    picked = sorted([str(x) for x in rng.choice(pos, k_pos, replace=False)]
+                    + [str(x) for x in rng.choice(neg, k_neg, replace=False)])
+    info = {"seed": seed, "requested": n, "requested_with_positive": n_positive,
+            "with_positive": k_pos, "without_positive": k_neg,
+            "population_with_positive": len(pos), "population_without_positive": len(neg),
+            "positives": sum(hits[d] for d in picked), "drugs": picked,
+            "note": "Stratified by whether the shortlist holds a later-labelled harm; reweight rates by the "
+                    "population counts before comparing with the full set."}
+    return picked, info
+
+
 def agent_run_name(backend: str, model: str, effort: str, think: bool = False, num_ctx: int = 32768) -> str:
     """Folder name for an agent run. Model names like qwen3:4b hold characters
     Windows does not allow in folder names, so they are replaced."""
@@ -619,6 +645,10 @@ def cmd_agent(args, paths):
         if missing:
             raise SystemExit(f"Not on any shortlist (no pair with enough reports): {', '.join(missing)}")
         drugs = [by_lower[d.lower()] for d in wanted]
+    elif args.sample:
+        drugs, sample_info = sample_drugs(lists, cand, args.sample, args.sample_positive, args.seed)
+        print(f"Sample (seed {args.seed}): {sample_info['with_positive']} drugs with a later-labelled harm on the "
+              f"shortlist, {sample_info['without_positive']} without; {sample_info['positives']} harms in all")
     else:
         drugs = sorted(lists)[: args.max_drugs] if args.max_drugs else sorted(lists)
     n_events = sum(len(lists[d]) for d in drugs)
@@ -663,7 +693,11 @@ def cmd_agent(args, paths):
                       + (f"_lane{args.new_kind_lane}" if args.new_kind_lane else "")
                       + ("_reactions-only" if args.drop_non_reaction else "")
                       + ("_no-indication" if args.drop_indication_terms else ""))
+    if args.sample:
+        run_dir = run_dir.with_name(run_dir.name + f"_sample{args.sample}-{args.sample_positive}pos-seed{args.seed}")
     run_dir.mkdir(exist_ok=True)
+    if args.sample:
+        (run_dir / "sample.json").write_text(json.dumps(sample_info, indent=2))
     done = set()
     if (run_dir / "results.jsonl").exists():
         done = {(r["drug"], r["mode"]) for r in map(json.loads, (run_dir / "results.jsonl").read_text().splitlines()) if r}
@@ -773,6 +807,11 @@ def main(argv=None):
     g.add_argument("--think", action="store_true", help="local model: switch on its thinking mode (much slower)")
     g.add_argument("--max-rounds", type=int, default=0, help="tool-call rounds per drug (default 12 Claude, 60 local)")
     g.add_argument("--drugs", default=None, help="comma list of drug keys to review instead of the first --max-drugs")
+    g.add_argument("--sample", type=int, default=0,
+                   help="review a seeded random sample of this many drugs instead of the first --max-drugs")
+    g.add_argument("--sample-positive", type=int, default=0,
+                   help="of the sample, how many drugs whose shortlist holds a later-labelled harm")
+    g.add_argument("--seed", type=int, default=7, help="seed for --sample")
     g.add_argument("--evidence", default=None, choices=["tools", "prompt"],
                    help="tools: the model fetches evidence with tool calls; prompt: the same evidence is handed over "
                         "up front and the model answers in one call (default tools for Claude, prompt for local)")

@@ -353,3 +353,16 @@ def test_local_schema_limits_cited_ids():
     props = agent.output_schema(["rash"])["properties"]["assessments"]["items"]["properties"]
     assert props["evidence_case_ids"]["maxItems"] == 3 and props["evidence_pmids"]["maxItems"] == 3
     assert "maxItems" not in json.dumps(agent.OUTPUT_SCHEMA)      # Claude's schema is unchanged
+
+
+def test_stratified_drug_sample_is_seeded_and_recorded():
+    lists = {f"D{i}": ["rash", "nausea"] for i in range(10)}
+    cand = pd.DataFrame([(f"D{i}", e, int(i < 3 and e == "rash")) for i in range(10) for e in ("rash", "nausea")],
+                        columns=["drug_key", "event", "label"])
+    picked, info = cli.sample_drugs(lists, cand, n=5, n_positive=2, seed=1)
+    assert len(picked) == 5 and info["with_positive"] == 2 and info["without_positive"] == 3
+    assert sum(d in {"D0", "D1", "D2"} for d in picked) == 2 and info["positives"] == 2
+    assert info["population_with_positive"] == 3 and info["population_without_positive"] == 7
+    assert cli.sample_drugs(lists, cand, n=5, n_positive=2, seed=1)[0] == picked      # same seed, same drugs
+    many, info = cli.sample_drugs(lists, cand, n=5, n_positive=9, seed=1)            # asks for more than exist
+    assert info["with_positive"] == 3 and len(many) == 5

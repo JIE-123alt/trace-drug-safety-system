@@ -23,15 +23,16 @@ The frozen result files and headline tables are in [`results/final_2026-12-17/`]
 | Post-cutoff answer key: EMA PRAC recommendations adopted June–October 2026, after the model's training cutoff (20 drug-harm pairs with a recommended label update, 52 pairs sent for further assessment) | `data/reference/prac_signals_2026.csv` | Entered from the published PDFs; Section 1 cross-checked with the parser on the real PDFs |
 | RQ3 memory-proof test on that key, per-harm ranks, and a PDF parser to cross-check and extend it | `trace_pv/prac.py` | Tested on synthetic quarters and synthetic PDF text |
 | Known-effects filter: clears side effects already on other labels by 2015 (SIDER 4.1) off the candidate list, and measures how many real harms reach each drug's top 20/50/100 | `trace_pv/known_effects.py` | Tested; loaded on the real SIDER files (140,677 pairs, 1,344 drugs) |
-| Learned shortlist ranker (logistic regression on disproportionality and label history, time-split training, leakage checks) | `trace_pv/learned.py` | Tested on synthetic data; not yet run on real data |
+| Learned shortlist ranker (logistic regression on disproportionality and label history, time-split training, leakage checks) | `trace_pv/learned.py` | Tested on synthetic data; run on real data (validation, then each held-out set once; see `results/final_2026-12-17/`) |
 | Shortlist anatomy: which terms take each drug's top 20, and coverage if only terms already on some EU label by the cutoff are eligible | `trace_pv/anatomy.py` | Tested |
 | Rolling cutoffs: baselines at every quarter end, first-flag dates, lead time before the label date (RQ1) | `trace_pv/rolling.py` | Tested |
 | PubMed literature tool for the agent, limited to articles indexed by the cutoff, cached on disk | `trace_pv/literature.py` | Tested with a fake PubMed |
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
-| The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
-| The same agent on a free local model through Ollama (`--backend ollama`) | `trace_pv/agent.py` | Tested with a scripted fake server and a real local HTTP server |
+| One-page viva demo of an agent run: ranked harms, cited reports checked against the reports on file, abstentions, later outcome behind a switch | `trace_pv/demo.py` | Tested; built from the 30-drug local-model run |
+| The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the Claude API (no credentials on the laptop), so all agent results so far are from the local model below |
+| The same agent on a free local model through Ollama (`--backend ollama`) | `trace_pv/agent.py` | Tested with a scripted fake server and a real local HTTP server; run on real data (30-drug validation sample, qwen3:4b) |
 
-Run `python -m pytest` to check everything (119 tests, no data, API key or local model needed).
+Run `python -m pytest` to check everything (123 tests, no data, API key or local model needed).
 
 ## How the evaluation works
 
@@ -155,6 +156,19 @@ python -m trace_pv.cli prac-parse path/to/prac-recommendations.pdf
 ```
 
 Each run writes `metrics.csv`, `audit.json` (what was dropped and why) and, for the agent, `report.json` (tokens, refusals, invented citations), reliability tables and full transcripts, under `data/processed/`.
+
+## Viva demo
+
+`demo` turns a finished agent run into one HTML page (`demo.html`, saved in the run folder) that opens in any browser, offline, with nothing extra to install:
+
+```shell
+python -m trace_pv.cli demo --open                       # the newest agent run
+python -m trace_pv.cli demo --run learned_validation_2018-12-31_2020-12-31_pt_h2/agent_..._sample30-20pos-seed7 --open
+```
+
+Pick a drug to see TRACE's candidate harms ranked by its confidence, the harms it abstained on (with its reason), and, per harm, the statistics it was shown, its rationale and the source reports it cited. Each cited case id is checked against the reports on file (the drug and the event on the report, received by the cutoff), so an invented citation shows as "not found". Switch to the no-data control to show what the model says from memory alone. "Show what happened next" reveals which harms the EU later added to the label, so the list can first be read as a reviewer saw it on the cutoff date. The side panel repeats the run's own numbers, including the weak ones. Add `#drug=CEMIPLIMAB` to the page address to open on one drug.
+
+The page is built only from files the run already wrote; nothing is re-scored and no model is called. Looking up the cited reports takes one pass over the report tables (a few minutes); `--no-cases` skips it and lists the citations unchecked.
 
 ## Cost control
 

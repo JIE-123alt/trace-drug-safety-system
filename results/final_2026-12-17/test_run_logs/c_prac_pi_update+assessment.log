@@ -1,0 +1,219 @@
+﻿{
+  "train": {
+    "pairs_with_reports": 995256,
+    "pairs_on_evaluable_drugs": 979399,
+    "evaluable_drugs_with_reports": 772,
+    "removed_already_labelled": 36906,
+    "late_positives": 0,
+    "positives": 1004,
+    "unconfirmed": 941489,
+    "positives_in_reference_window": 1691,
+    "positives_with_zero_reports": 687,
+    "train_cutoff": "2023-12-31",
+    "outcomes_until": "2025-12-30"
+  },
+  "evaluated": {
+    "test_set": "post-cutoff PRAC",
+    "tiers": [
+      "pi_update",
+      "assessment"
+    ],
+    "horizon_years": 0.58,
+    "cutoff": "2026-03-31",
+    "window_end": "2026-10-29",
+    "prac_rows_in_window": 79,
+    "target_pairs": 72,
+    "prac_rows_before_cutoff_ignored": 0,
+    "removed_already_on_eu_label": 4341,
+    "removed_other_tier_prac_items": 4,
+    "target_pairs_with_reports": 58,
+    "target_pairs_with_no_reports": [
+      "TREMELIMUMAB | acquired haemophilia",
+      "TORIPALIMAB | acquired haemophilia",
+      "SUGEMALIMAB | acquired haemophilia",
+      "SERPLULIMAB | acquired haemophilia",
+      "RETIFANLIMAB | acquired haemophilia",
+      "NIVOLUMAB / RELATLIMAB | acquired haemophilia",
+      "DOSTARLIMAB | acquired haemophilia",
+      "CEMIPLIMAB | acquired haemophilia",
+      "IOXITALAMIC ACID | fixed eruption",
+      "RIBOCICLIB | progressive multifocal leukoencephalopathy",
+      "SELPERCATINIB | lymphangiectasia intestinal",
+      "EPTINEZUMAB | raynaud's phenomenon",
+      "INSULIN ICODEC / SEMAGLUTIDE | volvulus",
+      "HUMAN NORMAL IMMUNOGLOBULIN | hypersensitivity"
+    ],
+    "drugs": 72,
+    "drugs_not_in_eu_dataset": [
+      "ACITRETIN",
+      "CISPLATIN",
+      "DESOGESTREL",
+      "ETONOGESTREL",
+      "GEMCITABINE",
+      "IDARUCIZUMAB",
+      "IOBITRIDOL",
+      "IODIXANOL",
+      "IOHEXOL",
+      "IOMEPROL",
+      "IOPAMIDOL",
+      "IOPROMIDE",
+      "IOVERSOL",
+      "IOXITALAMIC ACID",
+      "LEVONORGESTREL",
+      "OXACILLIN",
+      "SEVOFLURANE",
+      "TARLATAMAB",
+      "VENLAFAXINE"
+    ],
+    "candidates": 143995,
+    "base": "postcutoff_2026-03-31_pi_update+assessment",
+    "positives_on_non_reaction_terms": 1,
+    "indications_ingested": true,
+    "positives_on_indication_terms": 0,
+    "positives_on_indication_terms_list": []
+  },
+  "learned_calibration": {
+    "learned": {
+      "ece": 0.0005096715787844024,
+      "brier": 0.00041473567405007016,
+      "n": 143995
+    },
+    "learned_reports_only": {
+      "ece": 0.0004435571607984711,
+      "brier": 0.00040395907774034483,
+      "n": 143995
+    },
+    "learned_history_only": {
+      "ece": 0.0005447008409103339,
+      "brier": 0.0004102064915519999,
+      "n": 143995
+    }
+  }
+}
+log_a                        0.325
+log_eb05                     0.403
+ic025                        0.328
+log_ror_lower               -0.437
+log_n_event                 -0.497
+log_n_drug                  -0.474
+term_ever_labelled           0.556
+log_term_labels              0.577
+log_term_recent_additions    0.376
+hlt_on_drug_label            0.062
+log_soc_on_drug_label        0.204
+log_drug_label_size          0.299
+log_drug_years              -0.684
+              method      n  n_pos  recall@50  precision@50  recall@100  precision@100  recall@250  precision@250  recall@500  precision@500  recall@1000  precision@1000  average_precision    auroc             drugs
+                 prr 143995     58   0.000000          0.00    0.000000           0.00    0.017241          0.004    0.017241          0.002     0.034483           0.002           0.001539 0.736962               all
+                 ror 143995     58   0.000000          0.00    0.000000           0.00    0.017241          0.004    0.017241          0.002     0.051724           0.003           0.001404 0.705762               all
+               bcpnn 143995     58   0.000000          0.00    0.000000           0.00    0.000000          0.000    0.017241          0.002     0.034483           0.002           0.001299 0.740499               all
+                ebgm 143995     58   0.000000          0.00    0.000000           0.00    0.017241          0.004    0.034483          0.004     0.086207           0.005           0.001794 0.741151               all
+             learned 143995     58   0.000000          0.00    0.000000           0.00    0.017241          0.004    0.034483          0.004     0.068966           0.004           0.001733 0.790718               all
+learned_reports_only 143995     58   0.000000          0.00    0.000000           0.00    0.017241          0.004    0.017241          0.002     0.034483           0.002           0.001645 0.817508               all
+learned_history_only 143995     58   0.000000          0.00    0.000000           0.00    0.000000          0.000    0.017241          0.002     0.034483           0.002           0.001082 0.691326               all
+                 prr 117294     41   0.000000          0.00    0.024390           0.01    0.024390          0.004    0.024390          0.002     0.048780           0.002           0.001310 0.693725     on_eu_dataset
+                 ror 117294     41   0.024390          0.02    0.024390           0.01    0.024390          0.004    0.024390          0.002     0.048780           0.002           0.001461 0.659059     on_eu_dataset
+               bcpnn 117294     41   0.000000          0.00    0.000000           0.00    0.000000          0.000    0.000000          0.000     0.024390           0.001           0.000903 0.697194     on_eu_dataset
+                ebgm 117294     41   0.000000          0.00    0.024390           0.01    0.024390          0.004    0.024390          0.002     0.073171           0.003           0.001610 0.696347     on_eu_dataset
+             learned 117294     41   0.000000          0.00    0.000000           0.00    0.024390          0.004    0.048780          0.004     0.073171           0.003           0.001651 0.778540     on_eu_dataset
+learned_reports_only 117294     41   0.000000          0.00    0.000000           0.00    0.000000          0.000    0.000000          0.000     0.048780           0.002           0.001291 0.800537     on_eu_dataset
+learned_history_only 117294     41   0.000000          0.00    0.000000           0.00    0.000000          0.000    0.024390          0.002     0.048780           0.002           0.001183 0.700902     on_eu_dataset
+                 prr  26701     17   0.000000          0.00    0.000000           0.00    0.000000          0.000    0.117647          0.004     0.235294           0.004           0.003125 0.826543 not_on_eu_dataset
+                 ror  26701     17   0.000000          0.00    0.000000           0.00    0.000000          0.000    0.117647          0.004     0.235294           0.004           0.002549 0.796549 not_on_eu_dataset
+               bcpnn  26701     17   0.000000          0.00    0.000000           0.00    0.117647          0.008    0.176471          0.006     0.235294           0.004           0.003589 0.825593 not_on_eu_dataset
+                ebgm  26701     17   0.000000          0.00    0.000000           0.00    0.058824          0.004    0.176471          0.006     0.235294           0.004           0.003250 0.826785 not_on_eu_dataset
+             learned  26701     17   0.058824          0.02    0.058824           0.01    0.058824          0.004    0.058824          0.002     0.117647           0.002           0.003368 0.816045 not_on_eu_dataset
+learned_reports_only  26701     17   0.058824          0.02    0.058824           0.01    0.058824          0.004    0.117647          0.004     0.117647           0.002           0.004484 0.844864 not_on_eu_dataset
+learned_history_only  26701     17   0.000000          0.00    0.000000           0.00    0.000000          0.000    0.000000          0.000     0.000000           0.000           0.001069 0.654958 not_on_eu_dataset
+              method  positives  positives_with_min_a  in_top20  coverage_top20  in_top50  coverage_top50  in_top100  coverage_top100            positives_scope
+                 prr         58                    49        10        0.172414        14        0.241379         17         0.293103                        all
+                 ror         58                    49        10        0.172414        13        0.224138         18         0.310345                        all
+               bcpnn         58                    49        10        0.172414        11        0.189655         19         0.327586                        all
+                ebgm         58                    49        10        0.172414        11        0.189655         19         0.327586                        all
+             learned         58                    49         4        0.068966        11        0.189655         15         0.258621                        all
+learned_reports_only         58                    49         2        0.034483         6        0.103448         15         0.258621                        all
+learned_history_only         58                    49         4        0.068966        12        0.206897         15         0.258621                        all
+                 prr         48                    40         9        0.187500        13        0.270833         16         0.333333 term already on some label
+                 ror         48                    40         9        0.187500        12        0.250000         17         0.354167 term already on some label
+               bcpnn         48                    40         9        0.187500        10        0.208333         18         0.375000 term already on some label
+                ebgm         48                    40         9        0.187500        10        0.208333         18         0.375000 term already on some label
+             learned         48                    40         4        0.083333        11        0.229167         15         0.312500 term already on some label
+learned_reports_only         48                    40         2        0.041667         6        0.125000         13         0.270833 term already on some label
+learned_history_only         48                    40         4        0.083333        12        0.250000         15         0.312500 term already on some label
+                 prr         10                     9         1        0.100000         1        0.100000          1         0.100000           new kind of term
+                 ror         10                     9         1        0.100000         1        0.100000          1         0.100000           new kind of term
+               bcpnn         10                     9         1        0.100000         1        0.100000          1         0.100000           new kind of term
+                ebgm         10                     9         1        0.100000         1        0.100000          1         0.100000           new kind of term
+             learned         10                     9         0        0.000000         0        0.000000          0         0.000000           new kind of term
+learned_reports_only         10                     9         0        0.000000         0        0.000000          2         0.200000           new kind of term
+learned_history_only         10                     9         0        0.000000         0        0.000000          0         0.000000           new kind of term
+                 prr         41                    33         6        0.146341         7        0.170732          9         0.219512         all, on_eu_dataset
+                 ror         41                    33         6        0.146341         6        0.146341          9         0.219512         all, on_eu_dataset
+               bcpnn         41                    33         6        0.146341         6        0.146341         10         0.243902         all, on_eu_dataset
+                ebgm         41                    33         6        0.146341         6        0.146341         10         0.243902         all, on_eu_dataset
+             learned         41                    33         2        0.048780         8        0.195122         11         0.268293         all, on_eu_dataset
+learned_reports_only         41                    33         1        0.024390         4        0.097561         10         0.243902         all, on_eu_dataset
+learned_history_only         41                    33         3        0.073171        10        0.243902         11         0.268293         all, on_eu_dataset
+                 prr         17                    16         4        0.235294         7        0.411765          8         0.470588     all, not_on_eu_dataset
+                 ror         17                    16         4        0.235294         7        0.411765          9         0.529412     all, not_on_eu_dataset
+               bcpnn         17                    16         4        0.235294         5        0.294118          9         0.529412     all, not_on_eu_dataset
+                ebgm         17                    16         4        0.235294         5        0.294118          9         0.529412     all, not_on_eu_dataset
+             learned         17                    16         2        0.117647         3        0.176471          4         0.235294     all, not_on_eu_dataset
+learned_reports_only         17                    16         1        0.058824         2        0.117647          5         0.294118     all, not_on_eu_dataset
+learned_history_only         17                    16         1        0.058824         2        0.117647          4         0.235294     all, not_on_eu_dataset
+                                                                      shortlist   score  new_kind_lane                   removed  pairs_on_list  positives  in_list  coverage  new_kind_positives  new_kind_in_list  new_kind_coverage  primary
+                                                                    eb05 top 20    eb05              0                      none           1387         58       10  0.172414                  10                 1                0.1    False
+                                                                 learned top 20 learned              0                      none           1387         58        4  0.068966                  10                 0                0.0    False
+                                         learned top 20, last 3 = new-kind lane learned              3                      none           1387         58        4  0.068966                  10                 0                0.0    False
+                                         learned top 20, last 5 = new-kind lane learned              5                      none           1387         58        4  0.068966                  10                 1                0.1    False
+                                        learned top 20, last 10 = new-kind lane learned             10                      none           1387         58        3  0.051724                  10                 1                0.1    False
+                                        eb05 top 20, non-reaction terms removed    eb05              0              non-reaction           1373         58       10  0.172414                  10                 1                0.1    False
+                                     learned top 20, non-reaction terms removed learned              0              non-reaction           1373         58        4  0.068966                  10                 0                0.0    False
+             learned top 20, last 3 = new-kind lane, non-reaction terms removed learned              3              non-reaction           1373         58        4  0.068966                  10                 0                0.0    False
+             learned top 20, last 5 = new-kind lane, non-reaction terms removed learned              5              non-reaction           1373         58        4  0.068966                  10                 1                0.1    False
+                           eb05 top 20, non-reaction + indication terms removed    eb05              0 non-reaction + indication           1370         58       10  0.172414                  10                 1                0.1    False
+                        learned top 20, non-reaction + indication terms removed learned              0 non-reaction + indication           1370         58        5  0.086207                  10                 0                0.0    False
+learned top 20, last 3 = new-kind lane, non-reaction + indication terms removed learned              3 non-reaction + indication           1370         58        4  0.068966                  10                 0                0.0     True
+learned top 20, last 5 = new-kind lane, non-reaction + indication terms removed learned              5 non-reaction + indication           1370         58        5  0.086207                  10                 1                0.1    False
+                      drug_key                                                 event   a       eb05  learned  new_kind_term non_reaction indication_term  on_eu_dataset       tier adoption_date  rank_prr  rank_ror  rank_bcpnn  rank_ebgm  rank_learned  rank_learned_reports_only  rank_learned_history_only  on_primary_shortlist  on_eb05_top20
+                     OXACILLIN drug reaction with eosinophilia and systemic symptoms  60  79.885703 0.022676          False          NaN             NaN          False  pi_update    2026-09-03      11.0      12.0         1.0        4.0           3.0                        3.0                       69.0                  True           True
+                     ATOGEPANT                                              insomnia  92   1.427202 0.013344          False          NaN             NaN           True assessment    2026-07-09     192.0     283.0        82.0      100.0          13.0                       14.0                       49.0                  True          False
+                  ZOLBETUXIMAB                                             gastritis   5   8.489562 0.040661          False          NaN             NaN           True  pi_update    2026-06-11      11.0      39.0        15.0       12.0          13.0                       52.0                       44.0                  True           True
+                    TARLATAMAB                                 tumour lysis syndrome   3   3.127410 0.006403          False          NaN             NaN          False assessment    2026-10-01       8.0      28.0        14.0       16.0          17.0                       68.0                       58.0                  True           True
+                   LIRAGLUTIDE                                              alopecia 109   0.647190 0.003451          False          NaN             NaN           True assessment    2026-10-01     875.0    1129.0       601.0      687.0          21.0                       42.0                       14.0                 False          False
+         SACITUZUMAB GOVITECAN                             interstitial lung disease   5   0.600349 0.016620          False          NaN             NaN           True assessment    2026-07-09     206.0     393.0       231.0      244.0          29.0                      119.0                       20.0                 False          False
+                    LAZERTINIB                                               colitis   4   1.009935 0.030053          False          NaN             NaN           True assessment    2026-09-03      58.0     163.0        60.0       79.0          38.0                       61.0                       52.0                 False          False
+                  DAROLUTAMIDE                                            angioedema   4   0.201852 0.008016          False          NaN             NaN           True  pi_update    2026-06-11     505.0    1091.0       874.0      927.0          44.0                      339.0                       12.0                 False          False
+                  IDARUCIZUMAB                disseminated intravascular coagulation   7   3.928489 0.003458          False          NaN             NaN          False assessment    2026-09-03      76.0     137.0        59.0       79.0          45.0                       83.0                      114.0                 False          False
+                   ENCORAFENIB                                           neutropenia  29   0.317738 0.007401          False          NaN             NaN           True  pi_update    2026-10-01     741.0    1155.0       728.0      825.0          61.0                       91.0                       38.0                 False          False
+INSULIN DEGLUDEC / LIRAGLUTIDE                                              alopecia   2   0.044217 0.002747          False          NaN             NaN           True assessment    2026-10-01     799.0     778.0       771.0      773.0          63.0                      176.0                       14.0                 False          False
+                  FREMANEZUMAB                                  raynaud's phenomenon   6  40.860309 0.001801          False          NaN             NaN           True assessment    2026-07-09       6.0      11.0         3.0        5.0          65.0                       74.0                      180.0                 False           True
+                  GALCANEZUMAB                                  raynaud's phenomenon   7  33.720824 0.001778          False          NaN             NaN           True assessment    2026-07-09       5.0       6.0         3.0        2.0          75.0                       81.0                      199.0                 False           True
+                    IOBITRIDOL                                        fixed eruption   8  57.333191 0.001890          False          NaN             NaN          False  pi_update    2026-06-11      21.0      26.0        36.0       24.0          78.0                       75.0                      129.0                 False          False
+                   BINIMETINIB                                           neutropenia  14   0.165906 0.004484          False          NaN             NaN           True  pi_update    2026-10-01     749.0    1387.0      1110.0     1208.0          94.0                      156.0                       39.0                 False          False
+                    RIMEGEPANT                                  raynaud's phenomenon  45  15.837020 0.001543          False          NaN             NaN           True assessment    2026-07-09      19.0      28.0         5.0       12.0         105.0                       95.0                      560.0                 False           True
+                  ZOLBETUXIMAB                      protein-losing gastroenteropathy   6 230.833923 0.007229          False          NaN             NaN           True  pi_update    2026-06-11       2.0       3.0         3.0        1.0         109.0                      189.0                      218.0                 False           True
+                LEVONORGESTREL                                     ectopic pregnancy 188  22.205302 0.001538          False          NaN             NaN          False  pi_update    2026-07-09     140.0     101.0        59.0       93.0         128.0                      148.0                      978.0                 False          False
+                     ACITRETIN                                  erectile dysfunction  11   2.404972 0.003164          False          NaN             NaN          False assessment    2026-09-03     301.0     411.0       219.0      281.0         132.0                      188.0                      230.0                 False          False
+                     ATOGEPANT                                  raynaud's phenomenon  22  12.614296 0.003118          False          NaN             NaN           True assessment    2026-07-09      19.0      41.0         3.0        8.0         136.0                      130.0                      620.0                 False           True
+                      IOMEPROL                                        fixed eruption  11  39.111732 0.001692          False          NaN             NaN          False  pi_update    2026-06-11      18.0      21.0        13.0       16.0         138.0                      115.0                      349.0                 False           True
+                   ELRANATAMAB                                 tumour lysis syndrome   1   0.156691 0.005423          False          NaN             NaN           True assessment    2026-10-01     629.0     453.0       489.0      487.0         141.0                      357.0                      135.0                 False          False
+                      ERENUMAB                                  raynaud's phenomenon  22  53.371406 0.002431          False          NaN             NaN           True assessment    2026-07-09      81.0      99.0       101.0       78.0         159.0                      217.0                      476.0                 False          False
+                   SEVOFLURANE                                        encephalopathy   4   0.394539 0.001756          False          NaN             NaN          False assessment    2026-07-09     404.0     647.0       493.0      528.0         200.0                      295.0                      155.0                 False          False
+                  LUSPATERCEPT                        ventilation perfusion mismatch   2  20.520227 0.000355           True          NaN             NaN           True assessment    2026-06-11     308.0      13.0        41.0       11.0         226.0                      258.0                      308.0                 False          False
+               DEUCRAVACITINIB                                            pemphigoid   3   0.653160 0.002027          False          NaN             NaN           True assessment    2026-09-03      47.0     196.0       106.0      106.0         239.0                      245.0                      363.0                 False          False
+                   BINIMETINIB                                   febrile neutropenia  16   0.424907 0.002142          False          NaN             NaN           True  pi_update    2026-10-01     592.0     921.0       567.0      614.0         249.0                      152.0                      260.0                 False          False
+                      IOVERSOL                                        fixed eruption   3   2.378085 0.000673          False          NaN             NaN          False  pi_update    2026-06-11      34.0      73.0        98.0       85.0         254.0                      259.0                      364.0                 False          False
+                   ENCORAFENIB                                   febrile neutropenia  21   0.471846 0.002833          False          NaN             NaN           True  pi_update    2026-10-01     613.0     940.0       563.0      624.0         258.0                      141.0                      300.0                 False          False
+                   GEMCITABINE drug reaction with eosinophilia and systemic symptoms  21   0.294888 0.001758          False          NaN             NaN          False  pi_update    2026-06-11    1793.0    2483.0      1930.0     2094.0         263.0                      511.0                      133.0                 False          False
+                   OSIMERTINIB                        pulmonary alveolar haemorrhage  25   2.134688 0.001118          False          NaN             NaN           True assessment    2026-06-11     213.0     313.0       135.0      152.0         304.0                      352.0                      620.0                 False          False
+                     CISPLATIN                                    pancreatitis acute  53   1.159126 0.001450          False          NaN             NaN          False assessment    2026-10-01    1690.0    1940.0      1272.0     1409.0         326.0                      327.0                      390.0                 False          False
+                   SEMAGLUTIDE                                     colitis ischaemic 114   5.397621 0.001182          False          NaN             NaN           True assessment    2026-10-01     242.0     217.0        87.0      119.0         328.0                      292.0                     1029.0                 False          False
+                     IOPAMIDOL                                        fixed eruption   4   3.502911 0.000752          False          NaN             NaN          False  pi_update    2026-06-11      40.0      79.0        82.0       59.0         336.0                      335.0                      528.0                 False          False
+                     IOPROMIDE                                        fixed eruption   7   7.695327 0.000951          False          NaN             NaN          False  pi_update    2026-06-11     105.0     174.0       132.0      130.0         363.0                      325.0                      677.0                 False          False
+                   DESOGESTREL                                            meningioma  31 104.915776 0.000538           True          NaN             NaN          False  pi_update    2026-07-09      14.0      22.0         1.0        7.0         382.0                       52.0                      699.0                 False           True
+                     IODIXANOL                                        fixed eruption   2   0.864261 0.000471          False          NaN             NaN          False  pi_update    2026-06-11     699.0     214.0       210.0      199.0         417.0                      426.0                      500.0                 False          False
+                     GEFITINIB                        pulmonary alveolar haemorrhage   2   0.358008 0.000382          False          NaN             NaN           True assessment    2026-09-03    1339.0     634.0       421.0      468.0         434.0                      559.0                      463.0                 False          False
+                   ABEMACICLIB            progressive multifocal leukoencephalopathy   4   0.223737 0.000919          False          NaN             NaN           True assessment    2026-06-11     948.0    1679.0      1329.0     1409.0         469.0                      924.0                      394.0                 False          False
+                    BELZUTIFAN                                        retinal oedema   1   0.255233 0.000735          False          NaN             NaN           True assessment    2026-06-11     675.0     205.0       368.0      356.0         494.0                      579.0                      508.0                 False          False
+Saved to C:\Users\Asus\Projects\AI agent FYP (Medical field)\trace-drug-safety-system\data\processed\learned_test_2023-12-31_postcutoff_2026-03-31_pi_update+assessment

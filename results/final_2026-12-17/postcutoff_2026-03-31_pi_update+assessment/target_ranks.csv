@@ -1,0 +1,59 @@
+drug_key,event,a,adoption_date,events_for_drug,on_eu_dataset,rank_prr,rank_ror,rank_bcpnn,rank_ebgm,on_agent_shortlist
+ABEMACICLIB,progressive multifocal leukoencephalopathy,4,2026-06-11,2653,True,948,1679,1329,1409,False
+ACITRETIN,erectile dysfunction,11,2026-09-03,1200,False,301,411,219,281,False
+ADALIMUMAB,iga nephropathy,137,2026-09-03,10624,True,1460,1091,685,781,False
+ANAKINRA,hepatitis fulminant,1,2026-09-03,2658,True,2658,2271,2301,2298,False
+ATEZOLIZUMAB,acquired haemophilia,5,2026-06-11,3684,True,738,1176,889,910,False
+ATOGEPANT,insomnia,92,2026-07-09,1425,True,192,283,82,100,False
+ATOGEPANT,raynaud's phenomenon,22,2026-07-09,1425,True,19,41,3,8,True
+AVELUMAB,acquired haemophilia,1,2026-06-11,1334,True,1334,637,817,798,False
+BELZUTIFAN,retinal oedema,1,2026-06-11,675,True,675,205,368,356,False
+BINIMETINIB,febrile neutropenia,16,2026-10-01,1847,True,592,921,567,614,False
+BINIMETINIB,neutropenia,14,2026-10-01,1847,True,749,1387,1110,1208,False
+CERTOLIZUMAB PEGOL,iga nephropathy,4,2026-09-03,5357,True,2153,3499,3049,3117,False
+CISPLATIN,pancreatitis acute,53,2026-10-01,4561,False,1690,1940,1272,1409,False
+DAROLUTAMIDE,angioedema,4,2026-06-11,1449,True,505,1091,874,927,False
+DESOGESTREL,meningioma,31,2026-07-09,699,False,14,22,1,7,True
+DEUCRAVACITINIB,pemphigoid,3,2026-09-03,775,True,47,196,106,106,False
+DURVALUMAB,acquired haemophilia,3,2026-06-11,2836,True,425,920,692,690,False
+ELRANATAMAB,tumour lysis syndrome,1,2026-10-01,629,True,629,453,489,487,False
+ENCORAFENIB,febrile neutropenia,21,2026-10-01,2018,True,613,940,563,624,False
+ENCORAFENIB,neutropenia,29,2026-10-01,2018,True,741,1155,728,825,False
+ERENUMAB,raynaud's phenomenon,22,2026-07-09,964,True,81,99,101,78,False
+ETANERCEPT,iga nephropathy,16,2026-09-03,6406,True,2008,2264,1834,1865,False
+ETONOGESTREL,meningioma,30,2026-07-09,2401,False,317,439,239,267,False
+FENTANYL,accidental exposure to product,248,2026-09-03,4172,True,1768,1806,1437,1530,False
+FREMANEZUMAB,raynaud's phenomenon,6,2026-07-09,279,True,6,11,3,5,True
+GALCANEZUMAB,raynaud's phenomenon,7,2026-07-09,316,True,5,6,3,2,True
+GEFITINIB,pulmonary alveolar haemorrhage,2,2026-09-03,1339,True,1339,634,421,468,False
+GEMCITABINE,drug reaction with eosinophilia and systemic symptoms,21,2026-06-11,3702,False,1793,2483,1930,2094,False
+GOLIMUMAB,iga nephropathy,19,2026-09-03,4472,True,657,756,545,558,False
+IDARUCIZUMAB,disseminated intravascular coagulation,7,2026-09-03,567,False,76,137,59,79,False
+INFLIXIMAB,iga nephropathy,142,2026-09-03,7254,True,443,329,211,277,False
+INSULIN DEGLUDEC / LIRAGLUTIDE,alopecia,2,2026-10-01,799,True,799,778,771,773,False
+IOBITRIDOL,fixed eruption,8,2026-06-11,172,False,21,26,36,24,False
+IODIXANOL,fixed eruption,2,2026-06-11,699,False,699,214,210,199,False
+IOHEXOL,fixed eruption,4,2026-06-11,1249,False,124,267,208,204,False
+IOMEPROL,fixed eruption,11,2026-06-11,474,False,18,21,13,16,True
+IOPAMIDOL,fixed eruption,4,2026-06-11,785,False,40,79,82,59,False
+IOPROMIDE,fixed eruption,7,2026-06-11,1055,False,105,174,132,130,False
+IOVERSOL,fixed eruption,3,2026-06-11,503,False,34,73,98,85,False
+IPILIMUMAB,acquired haemophilia,8,2026-06-11,3686,True,457,650,421,445,False
+LAZERTINIB,colitis,4,2026-09-03,418,True,58,163,60,79,False
+LEVONORGESTREL,ectopic pregnancy,188,2026-07-09,3316,False,140,101,59,93,False
+LIRAGLUTIDE,alopecia,109,2026-10-01,2821,True,875,1129,601,687,False
+LUSPATERCEPT,ventilation perfusion mismatch,2,2026-06-11,308,True,308,13,41,11,False
+NIVOLUMAB,acquired haemophilia,19,2026-06-11,5552,True,646,654,423,470,False
+OSIMERTINIB,pulmonary alveolar haemorrhage,25,2026-06-11,3146,True,213,313,135,152,False
+OXACILLIN,drug reaction with eosinophilia and systemic symptoms,60,2026-09-03,342,False,11,12,1,4,True
+PALBOCICLIB,progressive multifocal leukoencephalopathy,6,2026-06-11,4669,True,2416,3692,3400,3477,False
+PEMBROLIZUMAB,acquired haemophilia,17,2026-06-11,6403,True,1026,1245,740,818,False
+RIMEGEPANT,raynaud's phenomenon,45,2026-07-09,1395,True,19,28,5,12,True
+SACITUZUMAB GOVITECAN,interstitial lung disease,5,2026-07-09,707,True,206,393,231,244,False
+SEMAGLUTIDE,colitis ischaemic,114,2026-10-01,5183,True,242,217,87,119,False
+SEMAGLUTIDE,volvulus,32,2026-10-01,5183,True,374,439,200,237,False
+SEVOFLURANE,encephalopathy,4,2026-07-09,956,False,404,647,493,528,False
+TARLATAMAB,tumour lysis syndrome,3,2026-10-01,181,False,8,28,14,16,True
+TISLELIZUMAB,acquired haemophilia,1,2026-06-11,1042,True,1042,536,637,623,False
+ZOLBETUXIMAB,gastritis,5,2026-06-11,273,True,11,39,15,12,True
+ZOLBETUXIMAB,protein-losing gastroenteropathy,6,2026-06-11,273,True,2,3,3,1,True

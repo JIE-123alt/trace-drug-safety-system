@@ -7,6 +7,7 @@ import pytest
 DEMO_H = "primaryid$caseid$caseversion$i_f_code$event_dt$mfr_dt$init_fda_dt$fda_dt$rept_cod$auth_num$mfr_num$mfr_sndr$lit_ref$age$age_cod$age_grp$sex$e_sub$wt$wt_cod$rept_dt$to_mfr$occp_cod$reporter_country$occr_country"
 DRUG_H = "primaryid$caseid$drug_seq$role_cod$drugname$prod_ai$val_vbm$route$dose_vbm$cum_dose_chr$cum_dose_unit$dechal$rechal$lot_num$exp_dt$nda_num$dose_amt$dose_unit$dose_form$dose_freq"
 REAC_H = "primaryid$caseid$pt$drug_rec_act"
+INDI_H = "primaryid$caseid$indi_drug_seq$indi_pt"
 
 
 def demo(pid, cid, ver, fda_dt, init=None):
@@ -21,13 +22,19 @@ def reac(pid, cid, pt):
     return f"{pid}${cid}${pt}$"
 
 
-def write_quarter(path: Path, yy: str, q: int, demo_rows, drug_rows, reac_rows, deleted=None):
+def indi(pid, cid, seq, pt):
+    return f"{pid}${cid}${seq}${pt}"
+
+
+def write_quarter(path: Path, yy: str, q: int, demo_rows, drug_rows, reac_rows, deleted=None, indi_rows=None):
     with zipfile.ZipFile(path, "w") as zf:
         zf.writestr(f"ASCII/DEMO{yy}Q{q}.txt", "\n".join([DEMO_H, *demo_rows]) + "\n")
         zf.writestr(f"ASCII/DRUG{yy}Q{q}.txt", "\n".join([DRUG_H, *drug_rows]) + "\n")
         zf.writestr(f"ASCII/REAC{yy}Q{q}.txt", "\n".join([REAC_H, *reac_rows]) + "\n")
         if deleted:
             zf.writestr(f"Deleted/DELE{yy}Q{q}.txt", "\n".join(deleted) + "\n")
+        if indi_rows:
+            zf.writestr(f"ASCII/INDI{yy}Q{q}.txt", "\n".join([INDI_H, *indi_rows]) + "\n")
 
 
 @pytest.fixture

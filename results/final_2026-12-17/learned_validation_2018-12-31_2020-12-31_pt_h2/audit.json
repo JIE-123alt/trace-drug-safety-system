@@ -1,0 +1,162 @@
+{
+  "cutoff": "2020-12-31",
+  "level": "pt",
+  "horizon_years": 2.0,
+  "split": "validation",
+  "train_horizon_years": 2.0,
+  "primary_shortlist": {
+    "score": "learned",
+    "new_kind_lane": 3,
+    "removed": 0
+  },
+  "train": {
+    "pairs_with_reports": 393473,
+    "pairs_on_evaluable_drugs": 371357,
+    "evaluable_drugs_with_reports": 532,
+    "removed_already_labelled": 22972,
+    "late_positives": 1109,
+    "positives": 832,
+    "unconfirmed": 347553,
+    "positives_in_reference_window": 1425,
+    "positives_with_zero_reports": 593,
+    "train_cutoff": "2018-12-31",
+    "outcomes_until": "2020-12-30"
+  },
+  "learned_calibration": {
+    "learned": {
+      "ece": 0.000489301639393251,
+      "brier": 0.0013704117652853112,
+      "n": 631587
+    },
+    "learned_reports_only": {
+      "ece": 0.0025926271279721105,
+      "brier": 0.0013943755218375278,
+      "n": 631587
+    },
+    "learned_history_only": {
+      "ece": 0.0004438816581395107,
+      "brier": 0.0013701659345763352,
+      "n": 631587
+    },
+    "learned_class": {
+      "ece": 0.000708269254634998,
+      "brier": 0.0013702236201913335,
+      "n": 631587
+    }
+  },
+  "mgps_prior": {
+    "alpha1": 0.4476694877508451,
+    "beta1": 0.5593907162223133,
+    "alpha2": 0.00013427512477326195,
+    "beta2": 0.00922796677716975,
+    "p": 0.00854154144185747,
+    "neg_log_lik": 1734415.3712070684,
+    "fit_points": 170767,
+    "pairs": 693622,
+    "constrained": false,
+    "at_boundary": true,
+    "bounded_fit": {
+      "alpha1": 1.5455929362894376,
+      "beta1": 0.05000000000000001,
+      "alpha2": 0.3772567041000784,
+      "beta2": 0.47006387188992843,
+      "p": 0.03030849570535862,
+      "neg_log_lik": 1752841.9974988871,
+      "fit_points": 170767,
+      "pairs": 693622,
+      "constrained": true
+    },
+    "eb05_spearman_vs_bounded": 0.9999442330188468
+  },
+  "mgps_prior_train": {
+    "alpha1": 1.0065256392452675e-05,
+    "beta1": 0.009451509278021426,
+    "alpha2": 0.420491913506791,
+    "beta2": 0.5294064723955528,
+    "p": 0.9992449359455153,
+    "neg_log_lik": 872189.701844947,
+    "fit_points": 96940,
+    "pairs": 393473,
+    "constrained": false
+  },
+  "pairs_with_reports": 693622,
+  "pairs_on_evaluable_drugs": 662390,
+  "evaluable_drugs_with_reports": 627,
+  "removed_already_labelled": 29984,
+  "late_positives": 819,
+  "positives": 875,
+  "unconfirmed": 630712,
+  "positives_in_reference_window": 1419,
+  "positives_with_zero_reports": 544,
+  "class": {
+    "atc_rows": 4648,
+    "atc_drugs": 3979,
+    "atc_sources": {
+      "wikidata": 3701,
+      "eu_dataset": 947
+    },
+    "wide_pool_drugs": 2061,
+    "candidates_with_class": 631450,
+    "class_lane_min_siblings": 2,
+    "signal_prevalence": [
+      {
+        "positives_scope": "all",
+        "siblings_signalling_at_least": 1,
+        "positives_with_class": 872,
+        "share_of_positives": 0.5378440366972477,
+        "share_of_negatives": 0.272859186333808,
+        "lift": 1.9711413931992925
+      },
+      {
+        "positives_scope": "all",
+        "siblings_signalling_at_least": 2,
+        "positives_with_class": 872,
+        "share_of_positives": 0.2798165137614679,
+        "share_of_negatives": 0.11224622489208314,
+        "lift": 2.492881288706964
+      },
+      {
+        "positives_scope": "all",
+        "siblings_signalling_at_least": 3,
+        "positives_with_class": 872,
+        "share_of_positives": 0.15137614678899083,
+        "share_of_negatives": 0.05237099930539917,
+        "lift": 2.8904574821314277
+      },
+      {
+        "positives_scope": "new kind of term",
+        "siblings_signalling_at_least": 1,
+        "positives_with_class": 28,
+        "share_of_positives": 0.4642857142857143,
+        "share_of_negatives": 0.2134828583864608,
+        "lift": 2.174814960764829
+      },
+      {
+        "positives_scope": "new kind of term",
+        "siblings_signalling_at_least": 2,
+        "positives_with_class": 28,
+        "share_of_positives": 0.21428571428571427,
+        "share_of_negatives": 0.07692786001411855,
+        "lift": 2.7855410802586533
+      },
+      {
+        "positives_scope": "new kind of term",
+        "siblings_signalling_at_least": 3,
+        "positives_with_class": 28,
+        "share_of_positives": 0.0,
+        "share_of_negatives": 0.032333695441461016,
+        "lift": 0.0
+      }
+    ]
+  },
+  "positives_on_non_reaction_terms": 3,
+  "indications_ingested": true,
+  "positives_on_indication_terms": 5,
+  "positives_on_indication_terms_list": [
+    "AVATROMBOPAG | platelet count decreased (indication: platelet count decreased)",
+    "CANNABIDIOL | seizure (indication: seizure)",
+    "ELTROMBOPAG | myelodysplastic syndrome (indication: myelodysplastic syndrome)",
+    "FLUTICASONE | dyspnoea (indication: dyspnoea)",
+    "GUANFACINE | aggression (indication: aggression)"
+  ]
+}

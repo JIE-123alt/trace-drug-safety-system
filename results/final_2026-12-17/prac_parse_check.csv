@@ -1,0 +1,13 @@
+epitt,substances,event_text,parsed_adoption,entered_substances,entered_event,entered_adoption,entered_tier,check
+20167,Desogestrel; etonogestrel,Meningioma,2026-07-09,desogestrel; etonogestrel,Meningioma,2026-07-09,pi_update,in both
+20191,Valproate and related substances,Neurodevelopmental disorders with paternal exposure,2026-06-11,valproate,Neurodevelopmental disorders after paternal exposure,2026-06-11,excluded,in both (excluded on purpose)
+20223,Oxacillin,Drug reaction with eosinophilia and systemic symptoms (DRESS),2026-09-03,oxacillin,Drug reaction with eosinophilia and systemic symptoms (DRESS),2026-09-03,pi_update,in both
+20229,X-ray contrast agents: iobitridol; iodixanol; iohexol; iomeprol; iopamidol; iopromide; ioversol; ioxitalamic acid,Fixed drug eruption,2026-06-11,iobitridol; iodixanol; iohexol; iomeprol; iopamidol; iopromide; ioversol; ioxitalamic acid,Fixed drug eruption,2026-06-11,pi_update,in both
+20236,Zolbetuximab,Protein-losing gastroenteropathy,2026-06-11,zolbetuximab,Protein-losing gastroenteropathy,2026-06-11,pi_update,in both
+20237,Darolutamide,Angioedema,2026-06-11,darolutamide,Angioedema,2026-06-11,pi_update,in both
+20251,Levonorgestrel intrauterine device 13.5 mg,Increased risk of ectopic pregnancy,2026-07-09,levonorgestrel,Increased risk of ectopic pregnancy (13.5 mg intrauterine device; warning text only),2026-07-09,pi_update,in both
+20255,Binimetinib; encorafenib,"Neutropenia, febrile neutropenia",2026-10-01,binimetinib; encorafenib,Neutropenia,2026-10-01,pi_update,in both
+20256,Gemcitabine,Drug reaction with eosinophilia and systemic symptoms (DRESS),2026-06-11,gemcitabine,Drug reaction with eosinophilia and systemic symptoms (DRESS),2026-06-11,pi_update,in both
+20275,,,,lithium,Interaction with GLP-1 receptor agonists (increased lithium levels),2026-10-29,excluded,entered only: check the CSV
+20280,Cefpodoxime,Drug interaction between cefpodoxime and proton pump inhibitor resulting in a potentially reduced efficacy of cefpodoxime,2026-10-29,cefpodoxime,Interaction with proton pump inhibitors (reduced cefpodoxime efficacy),2026-10-29,excluded,in both (excluded on purpose)
+20299,,,,oseltamivir,Safety in patients critically ill with influenza,2026-10-29,excluded,entered only: check the CSV

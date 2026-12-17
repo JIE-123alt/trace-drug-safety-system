@@ -1,0 +1,15 @@
+Metadata-Version: 2.4
+Name: trace-pv
+Version: 0.1.0
+Summary: TRACE: Traceable Ranking of Adverse Candidate Events (FYP prototype)
+Requires-Python: >=3.11
+Requires-Dist: pandas>=2.2
+Requires-Dist: numpy>=1.26
+Requires-Dist: scipy>=1.11
+Requires-Dist: pyarrow>=15
+Requires-Dist: duckdb>=1.0
+Requires-Dist: openpyxl>=3.1
+Provides-Extra: dev
+Requires-Dist: pytest>=8; extra == "dev"
+Provides-Extra: pdf
+Requires-Dist: pypdf>=4; extra == "pdf"

@@ -1,0 +1,26 @@
+{
+  "cutoff": "2020-12-31",
+  "level": "pt",
+  "horizon_years": 2.0,
+  "drug_name_coverage": {
+    "unmatched": 485343,
+    "prod_ai": 30933,
+    "drugname": 5756
+  },
+  "mgps_prior": {
+    "alpha1": 1.5572248673832668e-08,
+    "beta1": 0.008761311396432435,
+    "alpha2": 0.4397161792544932,
+    "beta2": 0.5482114825227627,
+    "p": 0.9999989506744218
+  },
+  "pairs_with_reports": 693622,
+  "pairs_on_evaluable_drugs": 662390,
+  "evaluable_drugs_with_reports": 627,
+  "removed_already_labelled": 29984,
+  "late_positives": 819,
+  "positives": 875,
+  "unconfirmed": 630712,
+  "positives_in_reference_window": 1419,
+  "positives_with_zero_reports": 544
+}

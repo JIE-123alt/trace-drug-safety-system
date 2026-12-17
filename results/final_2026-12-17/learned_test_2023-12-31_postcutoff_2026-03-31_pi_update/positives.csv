@@ -1,0 +1,20 @@
+drug_key,event,a,eb05,learned,new_kind_term,non_reaction,indication_term,on_eu_dataset,tier,adoption_date,rank_prr,rank_ror,rank_bcpnn,rank_ebgm,rank_learned,rank_learned_reports_only,rank_learned_history_only,on_primary_shortlist,on_eb05_top20
+BINIMETINIB,febrile neutropenia,16,0.4249677571904783,0.002142549651352392,False,,,True,pi_update,2026-10-01,592.0,921.0,567.0,614.0,249.0,152.0,260.0,False,False
+BINIMETINIB,neutropenia,14,0.1659845348663785,0.004484941627197056,False,,,True,pi_update,2026-10-01,749.0,1387.0,1110.0,1212.0,94.0,156.0,39.0,False,False
+DAROLUTAMIDE,angioedema,4,0.20215465410825656,0.008018800987995858,False,,,True,pi_update,2026-06-11,505.0,1091.0,874.0,927.0,44.0,339.0,12.0,False,False
+DESOGESTREL,meningioma,31,104.61552428991763,0.0005376907483324013,True,,,False,pi_update,2026-07-09,14.0,22.0,1.0,7.0,382.0,52.0,699.0,False,True
+ENCORAFENIB,febrile neutropenia,21,0.471883473936556,0.002832695538514804,False,,,True,pi_update,2026-10-01,613.0,940.0,563.0,625.0,258.0,141.0,300.0,False,False
+ENCORAFENIB,neutropenia,29,0.31778598134531755,0.007400940729591439,False,,,True,pi_update,2026-10-01,741.0,1155.0,728.0,825.0,61.0,91.0,38.0,False,False
+ETONOGESTREL,meningioma,30,1.9079888039706316,9.136037923737246e-05,True,,,False,pi_update,2026-07-09,317.0,439.0,239.0,267.0,1339.0,219.0,2401.0,False,False
+GEMCITABINE,drug reaction with eosinophilia and systemic symptoms,21,0.29495375532451884,0.0017579172877308384,False,,,False,pi_update,2026-06-11,1793.0,2483.0,1930.0,2094.0,263.0,511.0,133.0,False,False
+IOBITRIDOL,fixed eruption,8,56.830925239985014,0.0018862123532810704,False,,,False,pi_update,2026-06-11,21.0,26.0,36.0,24.0,78.0,75.0,129.0,False,False
+IODIXANOL,fixed eruption,2,0.860420344225735,0.00047005206990481527,False,,,False,pi_update,2026-06-11,699.0,214.0,210.0,199.0,417.0,426.0,500.0,False,False
+IOHEXOL,fixed eruption,4,1.7055720908315464,0.0005537279481077274,False,,,False,pi_update,2026-06-11,124.0,267.0,208.0,204.0,508.0,489.0,795.0,False,False
+IOMEPROL,fixed eruption,11,38.9604899654187,0.0016903522758037923,False,,,False,pi_update,2026-06-11,18.0,21.0,13.0,16.0,138.0,115.0,349.0,False,True
+IOPAMIDOL,fixed eruption,4,3.5366719162796247,0.0007540145689403279,False,,,False,pi_update,2026-06-11,40.0,79.0,82.0,59.0,335.0,335.0,528.0,False,False
+IOPROMIDE,fixed eruption,7,7.823974766372059,0.0009548224061451248,False,,,False,pi_update,2026-06-11,105.0,174.0,132.0,131.0,362.0,325.0,677.0,False,False
+IOVERSOL,fixed eruption,3,2.3921800178387103,0.0006742881658582775,False,,,False,pi_update,2026-06-11,34.0,73.0,98.0,85.0,254.0,259.0,364.0,False,False
+LEVONORGESTREL,ectopic pregnancy,188,22.20377815888578,0.0015380503028694225,False,,,False,pi_update,2026-07-09,140.0,101.0,59.0,93.0,128.0,148.0,978.0,False,False
+OXACILLIN,drug reaction with eosinophilia and systemic symptoms,60,79.80392400491117,0.022670625869433456,False,,,False,pi_update,2026-09-03,11.0,12.0,1.0,4.0,3.0,3.0,69.0,True,True
+ZOLBETUXIMAB,gastritis,5,8.684111109680126,0.04086662609836058,False,,,True,pi_update,2026-06-11,11.0,39.0,15.0,12.0,13.0,52.0,44.0,True,True
+ZOLBETUXIMAB,protein-losing gastroenteropathy,6,218.95310153994288,0.007141603778492484,False,,,True,pi_update,2026-06-11,2.0,3.0,3.0,1.0,110.0,189.0,218.0,False,True

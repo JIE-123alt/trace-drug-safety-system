@@ -1,0 +1,119 @@
+{
+  "learned": {
+    "intercept": -8.436410457917896,
+    "coef_per_sd": {
+      "log_a": 0.3251628188460708,
+      "log_eb05": 0.40295648137830686,
+      "ic025": 0.32813983277274,
+      "log_ror_lower": -0.4372465896457165,
+      "log_n_event": -0.4971516027421001,
+      "log_n_drug": -0.4738651998828676,
+      "term_ever_labelled": 0.5562614445859725,
+      "log_term_labels": 0.5772499263694946,
+      "log_term_recent_additions": 0.37634067830113754,
+      "hlt_on_drug_label": 0.06203052876686917,
+      "log_soc_on_drug_label": 0.20384839516934405,
+      "log_drug_label_size": 0.2988671587742145,
+      "log_drug_years": -0.6836745075307156
+    },
+    "feature_mean": {
+      "log_a": 1.2192718584212556,
+      "log_eb05": -1.0100020265298222,
+      "ic025": -1.9309180353731945,
+      "log_ror_lower": -0.4829985928763951,
+      "log_n_event": 7.143622303069051,
+      "log_n_drug": 9.290701661602226,
+      "term_ever_labelled": 0.5493929397884122,
+      "log_term_labels": 1.329350725935501,
+      "log_term_recent_additions": 0.3817868365526169,
+      "hlt_on_drug_label": 0.08606642171347692,
+      "log_soc_on_drug_label": 0.7281603198086215,
+      "log_drug_label_size": 4.2169570219975805,
+      "log_drug_years": 2.460093642381946
+    },
+    "feature_sd": {
+      "log_a": 1.407654152378352,
+      "log_eb05": 1.733541337835998,
+      "ic025": 2.3135297255968754,
+      "log_ror_lower": 1.968248377145018,
+      "log_n_event": 2.2369360275924732,
+      "log_n_drug": 1.6255267408895362,
+      "term_ever_labelled": 0.4975543563260785,
+      "log_term_labels": 1.5584209114224026,
+      "log_term_recent_additions": 0.6620729920513058,
+      "hlt_on_drug_label": 0.2804621057592538,
+      "log_soc_on_drug_label": 0.9881050427786503,
+      "log_drug_label_size": 0.8605448149634736,
+      "log_drug_years": 0.6310337755587357
+    },
+    "converged": true,
+    "train_rows": 942493,
+    "train_positives": 1004,
+    "neg_log_lik": 6375.7004761883145
+  },
+  "learned_reports_only": {
+    "intercept": -7.570865631866806,
+    "coef_per_sd": {
+      "log_a": 0.1802539902582554,
+      "log_eb05": 0.13927596078756127,
+      "ic025": 0.5135776877750801,
+      "log_ror_lower": -0.2626333428894079,
+      "log_n_event": 0.7259447329723052,
+      "log_n_drug": -0.49778272002665497
+    },
+    "feature_mean": {
+      "log_a": 1.2192718584212556,
+      "log_eb05": -1.0100020265298222,
+      "ic025": -1.9309180353731945,
+      "log_ror_lower": -0.4829985928763951,
+      "log_n_event": 7.143622303069051,
+      "log_n_drug": 9.290701661602226
+    },
+    "feature_sd": {
+      "log_a": 1.407654152378352,
+      "log_eb05": 1.733541337835998,
+      "ic025": 2.3135297255968754,
+      "log_ror_lower": 1.968248377145018,
+      "log_n_event": 2.2369360275924732,
+      "log_n_drug": 1.6255267408895362
+    },
+    "converged": true,
+    "train_rows": 942493,
+    "train_positives": 1004,
+    "neg_log_lik": 7170.232864361588
+  },
+  "learned_history_only": {
+    "intercept": -8.20737653274277,
+    "coef_per_sd": {
+      "term_ever_labelled": 0.4728924660535599,
+      "log_term_labels": 0.495033155315782,
+      "log_term_recent_additions": 0.40243876422618347,
+      "hlt_on_drug_label": 0.09914730894505318,
+      "log_soc_on_drug_label": 0.27766661274998794,
+      "log_drug_label_size": 0.22542334439939643,
+      "log_drug_years": -0.6903292790354412
+    },
+    "feature_mean": {
+      "term_ever_labelled": 0.5493929397884122,
+      "log_term_labels": 1.329350725935501,
+      "log_term_recent_additions": 0.3817868365526169,
+      "hlt_on_drug_label": 0.08606642171347692,
+      "log_soc_on_drug_label": 0.7281603198086215,
+      "log_drug_label_size": 4.2169570219975805,
+      "log_drug_years": 2.460093642381946
+    },
+    "feature_sd": {
+      "term_ever_labelled": 0.4975543563260785,
+      "log_term_labels": 1.5584209114224026,
+      "log_term_recent_additions": 0.6620729920513058,
+      "hlt_on_drug_label": 0.2804621057592538,
+      "log_soc_on_drug_label": 0.9881050427786503,
+      "log_drug_label_size": 0.8605448149634736,
+      "log_drug_years": 0.6310337755587357
+    },
+    "converged": true,
+    "train_rows": 942493,
+    "train_positives": 1004,
+    "neg_log_lik": 6578.729207349503
+  }
+}

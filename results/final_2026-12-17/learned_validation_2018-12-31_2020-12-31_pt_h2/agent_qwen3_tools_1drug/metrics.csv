@@ -1,0 +1,4 @@
+method,not_returned,n,n_pos,recall@50,precision@50,recall@100,precision@100,recall@250,precision@250,recall@500,precision@500,recall@1000,precision@1000,average_precision,auroc
+agent_full,0,20,4,1.0,0.2,1.0,0.2,1.0,0.2,1.0,0.2,1.0,0.2,0.6361111111111111,0.8046875
+eb05_same_shortlist,0,20,4,1.0,0.2,1.0,0.2,1.0,0.2,1.0,0.2,1.0,0.2,0.6166666666666667,0.703125
+learned_same_shortlist,0,20,4,1.0,0.2,1.0,0.2,1.0,0.2,1.0,0.2,1.0,0.2,0.25416666666666665,0.421875

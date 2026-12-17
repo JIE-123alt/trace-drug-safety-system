@@ -257,10 +257,7 @@ def cmd_learned(args, paths):
     keep = [c for c in ["drug_key", "event", "a", "eb05", "learned", "new_kind_term", "non_reaction",
                         "indication_term", "on_eu_dataset", "tier", "adoption_date", "date_added"] if c in pos]
     pos = pos[keep + list(ranks)].copy()
-    picked = set()
-    if primary[2] in pools:
-        picked = {(d, e) for d, es in ag.shortlist(pools[primary[2]], 20, primary[0],
-                                                   new_kind_lane=primary[1]).items() for e in es}
+    picked = primary_picks(pools, primary)
     eb05_top = {(d, e) for d, es in ag.shortlist(cand, 20, "eb05").items() for e in es}
     pos["on_primary_shortlist"] = [(d, e) in picked for d, e in zip(pos["drug_key"], pos["event"])]
     pos["on_eb05_top20"] = [(d, e) in eb05_top for d, e in zip(pos["drug_key"], pos["event"])]
@@ -564,6 +561,18 @@ def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, l
     (run_dir / "report.json").write_text(json.dumps(report, indent=2, default=str))
     print(json.dumps(report, indent=2, default=str))
     print(table.to_string(index=False))
+
+
+def primary_picks(pools: dict, primary: tuple) -> set:
+    """(drug, event) pairs on the frozen primary shortlist. primary is
+    (score, new-kind lane, class lane, removed); pools maps each "removed"
+    setting to its candidate table. Empty if that pool was not built."""
+    from . import agent as ag
+    score, lane, _class_lane, removed = primary
+    if removed not in pools:
+        return set()
+    return {(d, e) for d, es in ag.shortlist(pools[removed], 20, score, new_kind_lane=lane).items()
+            for e in es}
 
 
 def sample_drugs(lists: dict[str, list[str]], cand: pd.DataFrame, n: int, n_positive: int,

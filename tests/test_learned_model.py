@@ -152,3 +152,15 @@ def test_learned_on_a_post_cutoff_folder(tiny_aems, tmp_path, monkeypatch):
               "--drop-non-reaction", "--drop-indication-terms", "--dry-run"])
     with pytest.raises(SystemExit):  # scored once
         cli.main(args + ["--split", "test"])
+
+
+def test_primary_picks_reads_the_removed_setting_not_the_class_lane():
+    # Regression: after the class lane joined the primary tuple, the pool was looked
+    # up by the class-lane slot (0), so positives.csv marked nothing as on the list.
+    cand = pd.DataFrame({"drug_key": ["D"] * 4, "event": ["a", "b", "c", "d"], "a": [5] * 4,
+                         "learned": [0.4, 0.3, 0.2, 0.1], "eb05": [1.0] * 4,
+                         "new_kind_term": [False] * 4})
+    pools = {"none": cand, "non-reaction + indication": cand[cand["event"] != "a"]}
+    picked = cli.primary_picks(pools, ("learned", 3, 0, "non-reaction + indication"))
+    assert picked == {("D", "b"), ("D", "c"), ("D", "d")}
+    assert cli.primary_picks(pools, ("learned", 3, 0, "missing")) == set()

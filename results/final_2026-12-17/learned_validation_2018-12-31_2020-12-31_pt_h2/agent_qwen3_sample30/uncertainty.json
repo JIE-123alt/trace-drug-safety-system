@@ -1,0 +1,78 @@
+{
+  "pairs": 591,
+  "positives": 30,
+  "drugs": 30,
+  "bootstrap_draws": 4000,
+  "seed": 7,
+  "auroc": {
+    "agent_full": {
+      "point": 0.508,
+      "ci95": [
+        0.38,
+        0.641
+      ]
+    },
+    "agent_no_data": {
+      "point": 0.617,
+      "ci95": [
+        0.512,
+        0.716
+      ]
+    },
+    "learned": {
+      "point": 0.73,
+      "ci95": [
+        0.655,
+        0.808
+      ]
+    },
+    "eb05": {
+      "point": 0.413,
+      "ci95": [
+        0.334,
+        0.495
+      ]
+    }
+  },
+  "differences": {
+    "learned - agent_full": {
+      "point": 0.222,
+      "ci95": [
+        0.07,
+        0.376
+      ],
+      "share_of_draws_at_or_below_0": 0.003
+    },
+    "learned - agent_no_data": {
+      "point": 0.113,
+      "ci95": [
+        -0.018,
+        0.255
+      ],
+      "share_of_draws_at_or_below_0": 0.047
+    },
+    "agent_no_data - agent_full": {
+      "point": 0.109,
+      "ci95": [
+        -0.041,
+        0.268
+      ],
+      "share_of_draws_at_or_below_0": 0.089
+    },
+    "agent_full - eb05": {
+      "point": 0.094,
+      "ci95": [
+        -0.024,
+        0.221
+      ],
+      "share_of_draws_at_or_below_0": 0.059
+    }
+  },
+  "mean_within_drug_auroc": {
+    "agent_full": 0.546,
+    "agent_no_data": 0.611,
+    "learned": 0.771,
+    "eb05": 0.405
+  },
+  "drugs_with_a_harm": 20
+}

@@ -4,6 +4,10 @@ Final-year project prototype. TRACE proposes drug-harm pairs from FDA adverse-ev
 
 TRACE output is a ranked list of hypotheses for human review. It is not clinical advice and does not claim any pair is causal. Do not publish its unconfirmed pairs as findings.
 
+## Final results
+
+The frozen result files and headline tables are in [`results/final_2026-12-17/`](results/final_2026-12-17/README.md) (git tag `results-v1.0`). Quote dissertation numbers from there.
+
 ## What is built
 
 | Part | File | Status |
@@ -27,7 +31,7 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 | The same agent on a free local model through Ollama (`--backend ollama`) | `trace_pv/agent.py` | Tested with a scripted fake server and a real local HTTP server |
 
-Run `python -m pytest` to check everything (118 tests, no data, API key or local model needed).
+Run `python -m pytest` to check everything (119 tests, no data, API key or local model needed).
 
 ## How the evaluation works
 

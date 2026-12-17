@@ -1,0 +1,20 @@
+shortlist,score,new_kind_lane,class_lane,removed,pairs_on_list,positives,in_list,coverage,new_kind_positives,new_kind_in_list,new_kind_coverage,primary
+eb05 top 20,eb05,0,0,none,10921,875,55,0.06285714285714286,28,6,0.21428571428571427,False
+learned top 20,learned,0,0,none,10921,875,216,0.24685714285714286,28,2,0.07142857142857142,False
+"learned top 20, new-kind lane 3",learned,3,0,none,10921,875,201,0.2297142857142857,28,4,0.14285714285714285,False
+"learned top 20, new-kind lane 5",learned,5,0,none,10921,875,184,0.2102857142857143,28,4,0.14285714285714285,False
+"learned top 20, new-kind lane 10",learned,10,0,none,10921,875,152,0.1737142857142857,28,5,0.17857142857142858,False
+"eb05 top 20, non-reaction terms removed",eb05,0,0,non-reaction,10773,875,64,0.07314285714285715,28,6,0.21428571428571427,False
+"learned top 20, non-reaction terms removed",learned,0,0,non-reaction,10773,875,216,0.24685714285714286,28,2,0.07142857142857142,False
+"learned top 20, new-kind lane 3, non-reaction terms removed",learned,3,0,non-reaction,10773,875,201,0.2297142857142857,28,4,0.14285714285714285,False
+"learned top 20, new-kind lane 5, non-reaction terms removed",learned,5,0,non-reaction,10773,875,186,0.21257142857142858,28,5,0.17857142857142858,False
+"eb05 top 20, non-reaction + indication terms removed",eb05,0,0,non-reaction + indication,10751,875,62,0.07085714285714285,28,6,0.21428571428571427,False
+"learned top 20, non-reaction + indication terms removed",learned,0,0,non-reaction + indication,10751,875,213,0.24342857142857144,28,2,0.07142857142857142,False
+"learned top 20, new-kind lane 3, non-reaction + indication terms removed",learned,3,0,non-reaction + indication,10751,875,199,0.22742857142857142,28,5,0.17857142857142858,True
+"learned top 20, new-kind lane 5, non-reaction + indication terms removed",learned,5,0,non-reaction + indication,10751,875,184,0.2102857142857143,28,5,0.17857142857142858,False
+"eb05 top 20, class lane 3, non-reaction + indication terms removed",eb05,0,3,non-reaction + indication,10751,875,66,0.07542857142857143,28,6,0.21428571428571427,False
+"learned top 20, new-kind lane 3, class lane 3, non-reaction + indication terms removed",learned,3,3,non-reaction + indication,10751,875,193,0.22057142857142858,28,5,0.17857142857142858,False
+"learned top 20, class lane 3, non-reaction + indication terms removed",learned,0,3,non-reaction + indication,10751,875,209,0.23885714285714285,28,2,0.07142857142857142,False
+"learned_class top 20, non-reaction + indication terms removed",learned_class,0,0,non-reaction + indication,10751,875,224,0.256,28,2,0.07142857142857142,False
+"learned_class top 20, new-kind lane 3, non-reaction + indication terms removed",learned_class,3,0,non-reaction + indication,10751,875,216,0.24685714285714286,28,5,0.17857142857142858,False
+"learned_class top 20, new-kind lane 3, class lane 3, non-reaction + indication terms removed",learned_class,3,3,non-reaction + indication,10751,875,207,0.23657142857142857,28,5,0.17857142857142858,False

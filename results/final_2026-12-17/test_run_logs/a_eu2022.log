@@ -1,0 +1,156 @@
+﻿{
+  "train": {
+    "pairs_with_reports": 693622,
+    "pairs_on_evaluable_drugs": 662390,
+    "evaluable_drugs_with_reports": 627,
+    "removed_already_labelled": 29984,
+    "late_positives": 819,
+    "positives": 875,
+    "unconfirmed": 631531,
+    "positives_in_reference_window": 1419,
+    "positives_with_zero_reports": 544,
+    "train_cutoff": "2020-12-31",
+    "outcomes_until": "2022-12-31"
+  },
+  "evaluated": {
+    "pairs_with_reports": 902718,
+    "pairs_on_evaluable_drugs": 878114,
+    "evaluable_drugs_with_reports": 733,
+    "removed_already_labelled": 35059,
+    "late_positives": 285,
+    "positives": 864,
+    "unconfirmed": 841906,
+    "positives_in_reference_window": 1519,
+    "positives_with_zero_reports": 655,
+    "positives_on_non_reaction_terms": 3,
+    "indications_ingested": true,
+    "positives_on_indication_terms": 9,
+    "positives_on_indication_terms_list": [
+      "CANNABIDIOL | epilepsy (indication: epilepsy)",
+      "ELTROMBOPAG | acute myeloid leukaemia (indication: acute myeloid leukaemia)",
+      "FENFLURAMINE | seizure (indication: seizure)",
+      "GRANISETRON | vomiting (indication: vomiting)",
+      "RITUXIMAB | rheumatoid arthritis (indication: rheumatoid arthritis)",
+      "SILTUXIMAB | cytokine release syndrome (indication: cytokine release syndrome)",
+      "SILTUXIMAB | pyrexia (indication: pyrexia)",
+      "TALAZOPARIB | acute myeloid leukaemia (indication: acute myeloid leukaemia)",
+      "VORTIOXETINE | anxiety (indication: anxiety)"
+    ]
+  },
+  "learned_calibration": {
+    "learned": {
+      "ece": 0.0002162287861282499,
+      "brier": 0.0010161923816664677,
+      "n": 842770
+    },
+    "learned_reports_only": {
+      "ece": 0.000643250567790074,
+      "brier": 0.0010236700241231724,
+      "n": 842770
+    },
+    "learned_history_only": {
+      "ece": 0.00028440978752181356,
+      "brier": 0.0010187024661251014,
+      "n": 842770
+    }
+  }
+}
+log_a                        0.117
+log_eb05                     0.313
+ic025                        0.213
+log_ror_lower               -0.065
+log_n_event                 -0.318
+log_n_drug                  -0.137
+term_ever_labelled           0.322
+log_term_labels              0.790
+log_term_recent_additions    0.423
+hlt_on_drug_label            0.042
+log_soc_on_drug_label        0.330
+log_drug_label_size          0.168
+log_drug_years              -0.646
+              method      n  n_pos  recall@50  precision@50  recall@100  precision@100  recall@250  precision@250  recall@500  precision@500  recall@1000  precision@1000  average_precision    auroc
+                 prr 842770    864   0.000000          0.00    0.000000           0.00    0.000000          0.000    0.000000          0.000     0.003472           0.003           0.001688 0.664461
+                 ror 842770    864   0.000000          0.00    0.000000           0.00    0.000000          0.000    0.002315          0.004     0.006944           0.006           0.001371 0.600292
+               bcpnn 842770    864   0.000000          0.00    0.002315           0.02    0.002315          0.008    0.003472          0.006     0.004630           0.004           0.002100 0.675535
+                ebgm 842770    864   0.000000          0.00    0.001157           0.01    0.002315          0.008    0.004630          0.008     0.005787           0.005           0.001851 0.661228
+             learned 842770    864   0.001157          0.02    0.006944           0.06    0.017361          0.060    0.046296          0.080     0.062500           0.054           0.018246 0.901224
+learned_reports_only 842770    864   0.000000          0.00    0.000000           0.00    0.001157          0.004    0.001157          0.002     0.003472           0.003           0.004932 0.822032
+learned_history_only 842770    864   0.004630          0.08    0.008102           0.07    0.021991          0.076    0.034722          0.060     0.054398           0.047           0.014108 0.879368
+              method  positives  positives_with_min_a  in_top20  coverage_top20  in_top50  coverage_top50  in_top100  coverage_top100            positives_scope
+                 prr        864                   656        45        0.052083       116        0.134259        189         0.218750                        all
+                 ror        864                   656        52        0.060185       124        0.143519        199         0.230324                        all
+               bcpnn        864                   656        78        0.090278       150        0.173611        229         0.265046                        all
+                ebgm        864                   656        57        0.065972       131        0.151620        207         0.239583                        all
+             learned        864                   656       188        0.217593       301        0.348380        401         0.464120                        all
+learned_reports_only        864                   656       122        0.141204       228        0.263889        323         0.373843                        all
+learned_history_only        864                   656       169        0.195602       269        0.311343        368         0.425926                        all
+                 prr        835                   634        40        0.047904       109        0.130539        180         0.215569 term already on some label
+                 ror        835                   634        47        0.056287       116        0.138922        189         0.226347 term already on some label
+               bcpnn        835                   634        73        0.087425       141        0.168862        220         0.263473 term already on some label
+                ebgm        835                   634        52        0.062275       123        0.147305        196         0.234731 term already on some label
+             learned        835                   634       188        0.225150       301        0.360479        397         0.475449 term already on some label
+learned_reports_only        835                   634       122        0.146108       227        0.271856        321         0.384431 term already on some label
+learned_history_only        835                   634       169        0.202395       269        0.322156        367         0.439521 term already on some label
+                 prr         29                    22         5        0.172414         7        0.241379          9         0.310345           new kind of term
+                 ror         29                    22         5        0.172414         8        0.275862         10         0.344828           new kind of term
+               bcpnn         29                    22         5        0.172414         9        0.310345          9         0.310345           new kind of term
+                ebgm         29                    22         5        0.172414         8        0.275862         11         0.379310           new kind of term
+             learned         29                    22         0        0.000000         0        0.000000          4         0.137931           new kind of term
+learned_reports_only         29                    22         0        0.000000         1        0.034483          2         0.068966           new kind of term
+learned_history_only         29                    22         0        0.000000         0        0.000000          1         0.034483           new kind of term
+                                                                      shortlist   score  new_kind_lane                   removed  pairs_on_list  positives  in_list  coverage  new_kind_positives  new_kind_in_list  new_kind_coverage  primary
+                                                                    eb05 top 20    eb05              0                      none          12667        864       57  0.065972                  29                 5           0.172414    False
+                                                                 learned top 20 learned              0                      none          12667        864      188  0.217593                  29                 0           0.000000    False
+                                         learned top 20, last 3 = new-kind lane learned              3                      none          12667        864      177  0.204861                  29                 4           0.137931    False
+                                         learned top 20, last 5 = new-kind lane learned              5                      none          12667        864      168  0.194444                  29                 5           0.172414    False
+                                        learned top 20, last 10 = new-kind lane learned             10                      none          12667        864      139  0.160880                  29                 5           0.172414    False
+                                        eb05 top 20, non-reaction terms removed    eb05              0              non-reaction          12500        864       62  0.071759                  29                 5           0.172414    False
+                                     learned top 20, non-reaction terms removed learned              0              non-reaction          12500        864      188  0.217593                  29                 0           0.000000    False
+             learned top 20, last 3 = new-kind lane, non-reaction terms removed learned              3              non-reaction          12500        864      177  0.204861                  29                 4           0.137931    False
+             learned top 20, last 5 = new-kind lane, non-reaction terms removed learned              5              non-reaction          12500        864      171  0.197917                  29                 5           0.172414    False
+                           eb05 top 20, non-reaction + indication terms removed    eb05              0 non-reaction + indication          12480        864       64  0.074074                  29                 5           0.172414    False
+                        learned top 20, non-reaction + indication terms removed learned              0 non-reaction + indication          12480        864      187  0.216435                  29                 0           0.000000    False
+learned top 20, last 3 = new-kind lane, non-reaction + indication terms removed learned              3 non-reaction + indication          12480        864      173  0.200231                  29                 4           0.137931     True
+learned top 20, last 5 = new-kind lane, non-reaction + indication terms removed learned              5 non-reaction + indication          12480        864      169  0.195602                  29                 5           0.172414    False
+                       drug_key                                                 event   a       eb05  learned  new_kind_term non_reaction indication_term date_added  rank_prr  rank_ror  rank_bcpnn  rank_ebgm  rank_learned  rank_learned_reports_only  rank_learned_history_only  on_primary_shortlist  on_eb05_top20
+             BALOXAVIR MARBOXIL                                                  rash  45   1.034949 0.059361          False          NaN             NaN 2023-01-11      85.0     129.0        50.0       57.0           1.0                       10.0                        1.0                  True          False
+                   BEROTRALSTAT                                                nausea   8   0.832692 0.084128          False          NaN             NaN 2024-09-23      24.0     128.0        25.0       33.0           1.0                        2.0                        1.0                  True           True
+         BRINZOLAMIDE / TIMOLOL                            toxic epidermal necrolysis  35 146.477965 0.069926          False          NaN             NaN 2023-10-13       6.0      13.0         1.0        1.0           1.0                       10.0                        4.0                  True           True
+            CEFTAROLINE FOSAMIL                              stevens-johnson syndrome   6   6.242644 0.020418          False          NaN             NaN 2023-07-06      26.0      42.0        22.0       23.0           1.0                       53.0                        6.0                  True          False
+                   DARIDOREXANT                                      hypersensitivity  17   2.229543 0.108287          False          NaN             NaN 2024-12-03      33.0      49.0        18.0       24.0           1.0                        8.0                        4.0                  True          False
+                   DOLUTEGRAVIR                                        hyperglycaemia 142  13.568595 0.027042          False          NaN             NaN 2024-06-21     249.0     247.0        42.0      155.0           1.0                       28.0                       32.0                  True          False
+                   FENFLURAMINE                                              insomnia  41   2.408000 0.045198          False          NaN             NaN 2024-03-21      57.0     145.0        30.0       45.0           1.0                        5.0                       17.0                  True          False
+                     LARONIDASE                                      hypersensitivity  19   0.810797 0.018609          False          NaN             NaN 2024-03-22     336.0     698.0       338.0      390.0           1.0                       33.0                        1.0                  True          False
+                   LUSPATERCEPT                                              vomiting   4   0.557780 0.067238          False          NaN             NaN 2024-04-02      15.0     108.0        29.0       45.0           1.0                        3.0                        2.0                  True           True
+                      MIDAZOLAM                                 anaphylactic reaction 144   8.309844 0.040626          False          NaN             NaN 2023-07-12     362.0     330.0       117.0      253.0           1.0                       29.0                        5.0                  True          False
+                   PANTOPRAZOLE                            toxic epidermal necrolysis 223   5.640625 0.022232          False          NaN             NaN 2024-06-25     567.0     417.0       224.0      319.0           1.0                      230.0                       14.0                  True          False
+                      PATIROMER                                                  rash  69   0.538881 0.019760          False          NaN             NaN 2024-06-07     305.0     442.0       226.0      256.0           1.0                       20.0                        3.0                  True          False
+                   RISANKIZUMAB                                             urticaria  14   3.838301 0.155039          False          NaN             NaN 2023-01-11      36.0     108.0        16.0       33.0           1.0                        9.0                        2.0                  True          False
+          SACITUZUMAB GOVITECAN                                      thrombocytopenia  32   3.789748 0.134321          False          NaN             NaN 2023-07-28      74.0     102.0        28.0       43.0           1.0                       12.0                        4.0                  True          False
+                    TIRZEPATIDE                                                  rash  41   0.305131 0.126026          False          NaN             NaN 2023-12-13     191.0     261.0       163.0      183.0           1.0                       18.0                        1.0                  True          False
+             ALGLUCOSIDASE ALFA                                              asthenia  46   1.399344 0.021325          False          NaN             NaN 2023-09-28     193.0     423.0       126.0      155.0           2.0                       12.0                        2.0                  True          False
+                    AMIVANTAMAB                                    pulmonary embolism  21  16.045296 0.094420          False          NaN             NaN 2024-12-20       6.0      24.0         1.0        6.0           2.0                        2.0                       35.0                  True           True
+                   CABOTEGRAVIR                                      hypersensitivity  15   0.644119 0.085022          False          NaN             NaN 2023-01-11     141.0     304.0       157.0      170.0           2.0                       20.0                        2.0                  True          False
+                    COBIMETINIB                                              pruritus  48   0.892976 0.043646          False          NaN             NaN 2023-05-02     346.0     551.0       252.0      305.0           2.0                       12.0                        2.0                  True          False
+                   DARIDOREXANT                                             urticaria   5   0.547011 0.081614          False          NaN             NaN 2024-12-03      53.0     103.0        61.0       65.0           2.0                       27.0                        2.0                  True          False
+                    DOXORUBICIN                             interstitial lung disease 979   9.832828 0.011920          False          NaN             NaN 2023-08-24     597.0     397.0       112.0      283.0           2.0                       10.0                       36.0                  True          False
+                       FENTANYL                                 anaphylactic reaction 345   2.320294 0.033904          False          NaN             NaN 2024-04-03     587.0     497.0       303.0      361.0           2.0                       35.0                        3.0                  True          False
+         IDECABTAGENE VICLEUCEL                                         neurotoxicity  38  70.290131 0.086592          False          NaN             NaN 2024-06-26       5.0      11.0         2.0        4.0           2.0                        7.0                       28.0                  True           True
+ INSULIN DEGLUDEC / LIRAGLUTIDE                                             dizziness  16   0.687605 0.028791          False          NaN             NaN 2024-06-19      90.0     272.0        82.0       92.0           2.0                        6.0                        1.0                  True          False
+       LISOCABTAGENE MARALEUCEL                                     confusional state  20   5.477746 0.103368          False          NaN             NaN 2023-05-02      20.0      54.0         5.0       18.0           2.0                        2.0                       10.0                  True           True
+                      PATIROMER                                             urticaria  15   0.254964 0.017316          False          NaN             NaN 2024-06-07     364.0     664.0       393.0      495.0           2.0                       96.0                        1.0                  True          False
+                   RISANKIZUMAB                                                  rash   6   0.498754 0.080674          False          NaN             NaN 2023-01-11      77.0     259.0        99.0      126.0           2.0                       18.0                        1.0                  True          False
+                    TIRZEPATIDE                                 anaphylactic reaction   7   0.287349 0.117507          False          NaN             NaN 2023-12-13     150.0     266.0       172.0      192.0           2.0                      120.0                        2.0                  True          False
+                   VILDAGLIPTIN                                              vomiting  49   1.611836 0.025965          False          NaN             NaN 2023-07-18     279.0     373.0       161.0      195.0           2.0                        4.0                        1.0                  True          False
+             ALGLUCOSIDASE ALFA                                               malaise  69   1.778011 0.013154          False          NaN             NaN 2023-09-28     178.0     370.0        85.0      127.0           3.0                        4.0                        5.0                  True          False
+                    AVAPRITINIB                                 anaphylactic reaction  19   1.200803 0.084715          False          NaN             NaN 2024-07-29     324.0     483.0       219.0      248.0           3.0                       90.0                        8.0                  True          False
+             BALOXAVIR MARBOXIL                                              vomiting  77   2.000371 0.046002          False          NaN             NaN 2023-01-11      59.0      86.0        30.0       32.0           3.0                        7.0                        4.0                  True          False
+            CEFTAROLINE FOSAMIL drug reaction with eosinophilia and systemic symptoms  13  12.556264 0.015000          False          NaN             NaN 2023-07-06      23.0      31.0         6.0       16.0           3.0                       21.0                       21.0                  True           True
+                     DAPTOMYCIN                              stevens-johnson syndrome  30   6.534553 0.020770          False          NaN             NaN 2023-02-28     151.0     169.0        70.0      111.0           3.0                       87.0                       15.0                  True          False
+                   DARIDOREXANT                                                  rash   6   0.273163 0.056120          False          NaN             NaN 2024-12-03      68.0     141.0        84.0      107.0           3.0                       16.0                        3.0                  True          False
+                     DURVALUMAB                                      hypersensitivity  23   0.217700 0.048157          False          NaN             NaN 2024-07-29     610.0    1154.0       787.0      947.0           3.0                       56.0                        3.0                  True          False
+      EMPAGLIFLOZIN / METFORMIN                                          constipation  16   0.639860 0.021481          False          NaN             NaN 2023-01-25     145.0     403.0       146.0      162.0           3.0                       23.0                        1.0                  True          False
+INSULIN GLARGINE / LIXISENATIDE                                      hypersensitivity  14   0.513400 0.026217          False          NaN             NaN 2024-08-23     127.0     251.0       124.0      136.0           3.0                       35.0                        3.0                  True          False
+                     IRINOTECAN                                          constipation 312   2.111148 0.053069          False          NaN             NaN 2024-04-30     701.0     698.0       390.0      473.0           3.0                       14.0                        5.0                  True          False
+                     LENVATINIB                                               pyrexia 671   2.411920 0.043624          False          NaN             NaN 2024-01-26     407.0     371.0       124.0      175.0           3.0                        3.0                        8.0                  True          False
+Saved to C:\Users\Asus\Projects\AI agent FYP (Medical field)\trace-drug-safety-system\data\processed\learned_test_2020-12-31_2022-12-31_pt_h2

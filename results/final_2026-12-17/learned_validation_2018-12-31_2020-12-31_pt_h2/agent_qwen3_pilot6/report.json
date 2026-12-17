@@ -1,0 +1,57 @@
+{
+  "runs": 12,
+  "errors": 0,
+  "cited_ids": 309,
+  "cited_ids_not_retrieved": 1,
+  "cited_pmids": 0,
+  "cited_pmids_not_retrieved": 0,
+  "tokens": {
+    "input_tokens": 50808,
+    "output_tokens": 31449,
+    "cache_read_input_tokens": 22824,
+    "seconds": 6725.423,
+    "prompt_seconds": 1670.218,
+    "generate_seconds": 5037.338
+  },
+  "local_model": {
+    "tool_calls": 0,
+    "tool_errors": 0,
+    "format_retries": 0,
+    "hit_round_cap": 0,
+    "context_full": 0,
+    "replies_cut": 0,
+    "truncated_salvaged": 0,
+    "recovery_calls": 0,
+    "recovered_events": 0,
+    "dropped_items": 0,
+    "off_list_events": 0,
+    "duplicate_events": 0,
+    "evidence": [
+      "none",
+      "prompt"
+    ],
+    "max_context_tokens": 2797,
+    "minutes_per_drug": 9.34,
+    "events_not_returned": 0
+  },
+  "full_calibration": {
+    "ece": 0.3667415730337079,
+    "brier": 0.22570337078651687,
+    "n": 89
+  },
+  "full_abstention": {
+    "abstain_rate_confirmed": 0.0,
+    "abstain_rate_unconfirmed": 0.26956521739130435,
+    "n_abstained": 31
+  },
+  "no_data_calibration": {
+    "ece": 0.49420168067226894,
+    "brier": 0.3320747899159664,
+    "n": 119
+  },
+  "no_data_abstention": {
+    "abstain_rate_confirmed": 0.0,
+    "abstain_rate_unconfirmed": 0.008695652173913044,
+    "n_abstained": 1
+  }
+}

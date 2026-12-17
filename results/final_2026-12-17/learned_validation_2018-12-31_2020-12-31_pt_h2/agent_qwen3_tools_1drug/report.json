@@ -1,0 +1,39 @@
+{
+  "runs": 1,
+  "errors": 0,
+  "cited_ids": 9,
+  "cited_ids_not_retrieved": 9,
+  "cited_pmids": 9,
+  "cited_pmids_not_retrieved": 9,
+  "tokens": {
+    "input_tokens": 7169,
+    "output_tokens": 7525,
+    "cache_read_input_tokens": 499,
+    "seconds": 4187.666,
+    "prompt_seconds": 363.649,
+    "generate_seconds": 3811.785
+  },
+  "local_model": {
+    "tool_calls": 0,
+    "tool_errors": 0,
+    "format_retries": 1,
+    "hit_round_cap": 0,
+    "context_full": 0,
+    "dropped_items": 0,
+    "off_list_events": 0,
+    "duplicate_events": 0,
+    "max_context_tokens": 8221,
+    "minutes_per_drug": 69.79,
+    "events_not_returned": 0
+  },
+  "full_calibration": {
+    "ece": 0.11999999999999998,
+    "brier": 0.14725000000000002,
+    "n": 20
+  },
+  "full_abstention": {
+    "abstain_rate_confirmed": 0.0,
+    "abstain_rate_unconfirmed": 0.0,
+    "n_abstained": 0
+  }
+}

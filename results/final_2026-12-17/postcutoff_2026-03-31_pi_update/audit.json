@@ -1,0 +1,65 @@
+{
+  "test_set": "post-cutoff PRAC",
+  "tiers": [
+    "pi_update"
+  ],
+  "horizon_years": 0.58,
+  "mgps_prior": {
+    "alpha1": 4.929304351996091e-05,
+    "beta1": 0.008119395748987568,
+    "alpha2": 0.4301460552606799,
+    "beta2": 0.5284005595453968,
+    "p": 0.9967208809531002,
+    "neg_log_lik": 3262569.0801893384,
+    "fit_points": 296694,
+    "pairs": 1218565,
+    "constrained": false,
+    "at_boundary": true,
+    "bounded_fit": {
+      "alpha1": 1.7238963794830586,
+      "beta1": 0.05000000000000001,
+      "alpha2": 0.3533341554711588,
+      "beta2": 0.42871848952597186,
+      "p": 0.028036347716976898,
+      "neg_log_lik": 3304906.0458249515,
+      "fit_points": 296694,
+      "pairs": 1218565,
+      "constrained": true
+    },
+    "eb05_spearman_vs_bounded": 0.9999377328253093
+  },
+  "cutoff": "2026-03-31",
+  "window_end": "2026-10-29",
+  "prac_rows_in_window": 79,
+  "target_pairs": 20,
+  "prac_rows_before_cutoff_ignored": 0,
+  "removed_already_on_eu_label": 4341,
+  "removed_other_tier_prac_items": 43,
+  "target_pairs_with_reports": 19,
+  "target_pairs_with_no_reports": [
+    "IOXITALAMIC ACID | fixed eruption"
+  ],
+  "drugs": 72,
+  "drugs_not_in_eu_dataset": [
+    "ACITRETIN",
+    "CISPLATIN",
+    "DESOGESTREL",
+    "ETONOGESTREL",
+    "GEMCITABINE",
+    "IDARUCIZUMAB",
+    "IOBITRIDOL",
+    "IODIXANOL",
+    "IOHEXOL",
+    "IOMEPROL",
+    "IOPAMIDOL",
+    "IOPROMIDE",
+    "IOVERSOL",
+    "IOXITALAMIC ACID",
+    "LEVONORGESTREL",
+    "OXACILLIN",
+    "SEVOFLURANE",
+    "TARLATAMAB",
+    "VENLAFAXINE"
+  ],
+  "candidates": 143956
+}

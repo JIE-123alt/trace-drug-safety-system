@@ -1,0 +1,119 @@
+{
+  "cutoff": "2026-03-31",
+  "level": "pt",
+  "horizon_years": 0.58,
+  "split": "test",
+  "train_horizon_years": 2.0,
+  "primary_shortlist": {
+    "score": "learned",
+    "new_kind_lane": 3,
+    "removed": "non-reaction + indication"
+  },
+  "train": {
+    "pairs_with_reports": 995256,
+    "pairs_on_evaluable_drugs": 979399,
+    "evaluable_drugs_with_reports": 772,
+    "removed_already_labelled": 36906,
+    "late_positives": 0,
+    "positives": 1004,
+    "unconfirmed": 941489,
+    "positives_in_reference_window": 1691,
+    "positives_with_zero_reports": 687,
+    "train_cutoff": "2023-12-31",
+    "outcomes_until": "2025-12-30"
+  },
+  "learned_calibration": {
+    "learned": {
+      "ece": 0.0007800224646221664,
+      "brier": 0.00014551396192663947,
+      "n": 143956
+    },
+    "learned_reports_only": {
+      "ece": 0.0007141048474822027,
+      "brier": 0.00013420326144188507,
+      "n": 143956
+    },
+    "learned_history_only": {
+      "ece": 0.0008151401553160083,
+      "brier": 0.00014064383787237324,
+      "n": 143956
+    }
+  },
+  "mgps_prior": {
+    "alpha1": 4.929304351996091e-05,
+    "beta1": 0.008119395748987568,
+    "alpha2": 0.4301460552606799,
+    "beta2": 0.5284005595453968,
+    "p": 0.9967208809531002,
+    "neg_log_lik": 3262569.0801893384,
+    "fit_points": 296694,
+    "pairs": 1218565,
+    "constrained": false,
+    "at_boundary": true,
+    "bounded_fit": {
+      "alpha1": 1.7238963794830586,
+      "beta1": 0.05000000000000001,
+      "alpha2": 0.3533341554711588,
+      "beta2": 0.42871848952597186,
+      "p": 0.028036347716976898,
+      "neg_log_lik": 3304906.0458249515,
+      "fit_points": 296694,
+      "pairs": 1218565,
+      "constrained": true
+    },
+    "eb05_spearman_vs_bounded": 0.9999377328253093
+  },
+  "mgps_prior_train": {
+    "alpha1": 3.690045045454267e-05,
+    "beta1": 0.008291348570348819,
+    "alpha2": 0.43602510631615665,
+    "beta2": 0.5267995168134689,
+    "p": 0.9975599706331131,
+    "neg_log_lik": 2618043.002619054,
+    "fit_points": 243487,
+    "pairs": 995256,
+    "constrained": false
+  },
+  "test_set": "post-cutoff PRAC",
+  "tiers": [
+    "pi_update"
+  ],
+  "window_end": "2026-10-29",
+  "prac_rows_in_window": 79,
+  "target_pairs": 20,
+  "prac_rows_before_cutoff_ignored": 0,
+  "removed_already_on_eu_label": 4341,
+  "removed_other_tier_prac_items": 43,
+  "target_pairs_with_reports": 19,
+  "target_pairs_with_no_reports": [
+    "IOXITALAMIC ACID | fixed eruption"
+  ],
+  "drugs": 72,
+  "drugs_not_in_eu_dataset": [
+    "ACITRETIN",
+    "CISPLATIN",
+    "DESOGESTREL",
+    "ETONOGESTREL",
+    "GEMCITABINE",
+    "IDARUCIZUMAB",
+    "IOBITRIDOL",
+    "IODIXANOL",
+    "IOHEXOL",
+    "IOMEPROL",
+    "IOPAMIDOL",
+    "IOPROMIDE",
+    "IOVERSOL",
+    "IOXITALAMIC ACID",
+    "LEVONORGESTREL",
+    "OXACILLIN",
+    "SEVOFLURANE",
+    "TARLATAMAB",
+    "VENLAFAXINE"
+  ],
+  "candidates": 143956,
+  "base": "postcutoff_2026-03-31_pi_update",
+  "positives_on_non_reaction_terms": 0,
+  "indications_ingested": true,
+  "positives_on_indication_terms": 0,
+  "positives_on_indication_terms_list": []
+}

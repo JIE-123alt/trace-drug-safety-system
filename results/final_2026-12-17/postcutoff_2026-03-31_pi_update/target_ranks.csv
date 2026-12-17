@@ -1,0 +1,20 @@
+drug_key,event,a,adoption_date,events_for_drug,on_eu_dataset,rank_prr,rank_ror,rank_bcpnn,rank_ebgm,on_agent_shortlist
+BINIMETINIB,febrile neutropenia,16,2026-10-01,1847,True,592,921,567,614,False
+BINIMETINIB,neutropenia,14,2026-10-01,1847,True,749,1387,1110,1212,False
+DAROLUTAMIDE,angioedema,4,2026-06-11,1449,True,505,1091,874,927,False
+DESOGESTREL,meningioma,31,2026-07-09,699,False,14,22,1,7,True
+ENCORAFENIB,febrile neutropenia,21,2026-10-01,2018,True,613,940,563,625,False
+ENCORAFENIB,neutropenia,29,2026-10-01,2018,True,741,1155,728,825,False
+ETONOGESTREL,meningioma,30,2026-07-09,2401,False,317,439,239,267,False
+GEMCITABINE,drug reaction with eosinophilia and systemic symptoms,21,2026-06-11,3702,False,1793,2483,1930,2094,False
+IOBITRIDOL,fixed eruption,8,2026-06-11,172,False,21,26,36,24,False
+IODIXANOL,fixed eruption,2,2026-06-11,699,False,699,214,210,199,False
+IOHEXOL,fixed eruption,4,2026-06-11,1249,False,124,267,208,204,False
+IOMEPROL,fixed eruption,11,2026-06-11,474,False,18,21,13,16,True
+IOPAMIDOL,fixed eruption,4,2026-06-11,785,False,40,79,82,59,False
+IOPROMIDE,fixed eruption,7,2026-06-11,1055,False,105,174,132,131,False
+IOVERSOL,fixed eruption,3,2026-06-11,503,False,34,73,98,85,False
+LEVONORGESTREL,ectopic pregnancy,188,2026-07-09,3316,False,140,101,59,93,False
+OXACILLIN,drug reaction with eosinophilia and systemic symptoms,60,2026-09-03,342,False,11,12,1,4,True
+ZOLBETUXIMAB,gastritis,5,2026-06-11,273,True,11,39,15,12,True
+ZOLBETUXIMAB,protein-losing gastroenteropathy,6,2026-06-11,273,True,2,3,3,1,True

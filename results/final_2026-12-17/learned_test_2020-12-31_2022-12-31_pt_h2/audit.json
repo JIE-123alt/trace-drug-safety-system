@@ -1,0 +1,100 @@
+{
+  "cutoff": "2022-12-31",
+  "level": "pt",
+  "horizon_years": 2.0,
+  "split": "test",
+  "train_horizon_years": 2.0,
+  "primary_shortlist": {
+    "score": "learned",
+    "new_kind_lane": 3,
+    "removed": "non-reaction + indication"
+  },
+  "train": {
+    "pairs_with_reports": 693622,
+    "pairs_on_evaluable_drugs": 662390,
+    "evaluable_drugs_with_reports": 627,
+    "removed_already_labelled": 29984,
+    "late_positives": 819,
+    "positives": 875,
+    "unconfirmed": 631531,
+    "positives_in_reference_window": 1419,
+    "positives_with_zero_reports": 544,
+    "train_cutoff": "2020-12-31",
+    "outcomes_until": "2022-12-31"
+  },
+  "learned_calibration": {
+    "learned": {
+      "ece": 0.0002162287861282499,
+      "brier": 0.0010161923816664677,
+      "n": 842770
+    },
+    "learned_reports_only": {
+      "ece": 0.000643250567790074,
+      "brier": 0.0010236700241231724,
+      "n": 842770
+    },
+    "learned_history_only": {
+      "ece": 0.00028440978752181356,
+      "brier": 0.0010187024661251014,
+      "n": 842770
+    }
+  },
+  "mgps_prior": {
+    "alpha1": 1.0195233813052319e-05,
+    "beta1": 0.00836759896269594,
+    "alpha2": 0.43321354721582384,
+    "beta2": 0.5240414264294154,
+    "p": 0.9993214500916129,
+    "neg_log_lik": 2343293.9732919657,
+    "fit_points": 221086,
+    "pairs": 902718,
+    "constrained": false,
+    "at_boundary": true,
+    "bounded_fit": {
+      "alpha1": 1.7466745345851356,
+      "beta1": 0.05000000000000001,
+      "alpha2": 0.35350811686377853,
+      "beta2": 0.422983609100532,
+      "p": 0.027266250757718494,
+      "neg_log_lik": 2371264.0697010835,
+      "fit_points": 221086,
+      "pairs": 902718,
+      "constrained": true
+    },
+    "eb05_spearman_vs_bounded": 0.9999388569460381
+  },
+  "mgps_prior_train": {
+    "alpha1": 7.983180200252695e-05,
+    "beta1": 0.009227002526668703,
+    "alpha2": 0.4476849284404782,
+    "beta2": 0.559400860176649,
+    "p": 0.9949038594556938,
+    "neg_log_lik": 1734415.0565125877,
+    "fit_points": 170767,
+    "pairs": 693622,
+    "constrained": false
+  },
+  "pairs_with_reports": 902718,
+  "pairs_on_evaluable_drugs": 878114,
+  "evaluable_drugs_with_reports": 733,
+  "removed_already_labelled": 35059,
+  "late_positives": 285,
+  "positives": 864,
+  "unconfirmed": 841906,
+  "positives_in_reference_window": 1519,
+  "positives_with_zero_reports": 655,
+  "positives_on_non_reaction_terms": 3,
+  "indications_ingested": true,
+  "positives_on_indication_terms": 9,
+  "positives_on_indication_terms_list": [
+    "CANNABIDIOL | epilepsy (indication: epilepsy)",
+    "ELTROMBOPAG | acute myeloid leukaemia (indication: acute myeloid leukaemia)",
+    "FENFLURAMINE | seizure (indication: seizure)",
+    "GRANISETRON | vomiting (indication: vomiting)",
+    "RITUXIMAB | rheumatoid arthritis (indication: rheumatoid arthritis)",
+    "SILTUXIMAB | cytokine release syndrome (indication: cytokine release syndrome)",
+    "SILTUXIMAB | pyrexia (indication: pyrexia)",
+    "TALAZOPARIB | acute myeloid leukaemia (indication: acute myeloid leukaemia)",
+    "VORTIOXETINE | anxiety (indication: anxiety)"
+  ]
+}

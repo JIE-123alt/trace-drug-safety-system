@@ -8,3 +8,4 @@ data/interim/
 data/processed/
 data/reference/*.xlsx
 outputs/
+trace_pv.egg-info/

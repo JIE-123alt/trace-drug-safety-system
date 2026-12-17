@@ -1,0 +1,14 @@
+shortlist,score,new_kind_lane,removed,pairs_on_list,positives,in_list,coverage,new_kind_positives,new_kind_in_list,new_kind_coverage,primary
+eb05 top 20,eb05,0,none,1387,58,10,0.1724137931034483,10,1,0.1,False
+learned top 20,learned,0,none,1387,58,4,0.06896551724137931,10,0,0.0,False
+"learned top 20, last 3 = new-kind lane",learned,3,none,1387,58,4,0.06896551724137931,10,0,0.0,False
+"learned top 20, last 5 = new-kind lane",learned,5,none,1387,58,4,0.06896551724137931,10,1,0.1,False
+"learned top 20, last 10 = new-kind lane",learned,10,none,1387,58,3,0.05172413793103448,10,1,0.1,False
+"eb05 top 20, non-reaction terms removed",eb05,0,non-reaction,1373,58,10,0.1724137931034483,10,1,0.1,False
+"learned top 20, non-reaction terms removed",learned,0,non-reaction,1373,58,4,0.06896551724137931,10,0,0.0,False
+"learned top 20, last 3 = new-kind lane, non-reaction terms removed",learned,3,non-reaction,1373,58,4,0.06896551724137931,10,0,0.0,False
+"learned top 20, last 5 = new-kind lane, non-reaction terms removed",learned,5,non-reaction,1373,58,4,0.06896551724137931,10,1,0.1,False
+"eb05 top 20, non-reaction + indication terms removed",eb05,0,non-reaction + indication,1370,58,10,0.1724137931034483,10,1,0.1,False
+"learned top 20, non-reaction + indication terms removed",learned,0,non-reaction + indication,1370,58,5,0.08620689655172414,10,0,0.0,False
+"learned top 20, last 3 = new-kind lane, non-reaction + indication terms removed",learned,3,non-reaction + indication,1370,58,4,0.06896551724137931,10,0,0.0,True
+"learned top 20, last 5 = new-kind lane, non-reaction + indication terms removed",learned,5,non-reaction + indication,1370,58,5,0.08620689655172414,10,1,0.1,False

@@ -159,6 +159,10 @@ class EvidenceBackend:
     literature: Callable[[str, str], dict] | None = None             # (drug, event) -> PubMed hits
     seen_case_ids: set[str] = field(default_factory=set)
     seen_pmids: set[str] = field(default_factory=set)
+    seen_stats: dict[str, dict] = field(default_factory=dict)       # event -> statistics returned this run
+
+    def reset_seen(self):
+        self.seen_case_ids, self.seen_pmids, self.seen_stats = set(), set(), {}
 
     def __post_init__(self):
         self._stats = self.scored.set_index(["drug_key", "event"]).sort_index()
@@ -174,7 +178,7 @@ class EvidenceBackend:
         def num(x, nd=3):
             return None if x is None or (isinstance(x, float) and not math.isfinite(x)) else round(float(x), nd)
 
-        return {
+        out = {
             "a": int(r["a"]), "n_drug": int(r["n_drug"]), "n_event": int(r["n_event"]), "N": int(r["N"]),
             "prr": num(r["prr"]), "prr_chi2": num(r["prr_chi2"]),
             "ror": num(r["ror"]), "ror_95ci": [num(r["ror_lower"]), num(r["ror_upper"])],
@@ -183,6 +187,8 @@ class EvidenceBackend:
             "signals_met": [m for m, c in (("PRR (Evans)", "prr_signal"), ("ROR lower>1", "ror_signal"),
                                            ("IC025>0", "ic_signal"), ("EB05>=2", "eb_signal")) if bool(r[c])],
         }
+        self.seen_stats[event.strip().lower()] = out
+        return out
 
     def get_case_records(self, drug: str, event: str) -> dict:
         if self.case_lookup is None:
@@ -318,7 +324,7 @@ def review_drug(drug: str, events: list[str], cutoff: str, horizon: float,
     client = client or _client()
     no_data = cfg.no_data or backend is None
     if backend is not None:
-        backend.seen_case_ids, backend.seen_pmids = set(), set()
+        backend.reset_seen()
     system, user = _prompts(drug, events, cutoff, horizon, no_data, backend, cfg.evidence)
     messages: list = [{"role": "user", "content": user}]
     tools = None if no_data or cfg.evidence == "prompt" else backend.tools()
@@ -456,13 +462,78 @@ def _result(drug, no_data, cfg, parsed, error, rounds, usage, ev_backend, **extr
     seen_p = ev_backend.seen_pmids if ev_backend is not None else set()
     cited = [str(cid) for a in parsed for cid in a.get("evidence_case_ids", [])]
     cited_p = [str(p) for a in parsed for p in a.get("evidence_pmids", [])]
+    stats = check_statistics(parsed, ev_backend.seen_stats if ev_backend is not None else {})
     return {
         "drug": drug, "mode": "no_data" if no_data else "full", "model": cfg.model,
         "assessments": parsed, "error": error, "rounds": rounds, "usage": usage,
         "cited_ids": len(cited), "cited_ids_not_retrieved": sum(1 for c in cited if c not in seen),
         "cited_pmids": len(cited_p), "cited_pmids_not_retrieved": sum(1 for c in cited_p if c not in seen_p),
-        **extra,
+        **stats, **extra,
     }
+
+
+# ------------------------------------------------------------- guardrails
+# Statistic names a model may write in statistics_used, mapped to the field
+# get_statistics returns. Longer names first so "ic025" is not read as "ic".
+_STAT_NAMES = [("ic025", "ic025"), ("eb05", "eb05"), ("ebgm", "ebgm"), ("chi2", "prr_chi2"), ("chi", "prr_chi2"),
+               ("prr", "prr"), ("ror", "ror"), ("ic", "ic"), ("reports", "a"), ("report", "a"),
+               ("cases", "a"), ("count", "a")]
+_STAT_RE = re.compile(r"(?<![a-z0-9])(" + "|".join(n for n, _ in _STAT_NAMES) + r")(?![a-z0-9])"
+                      r"(?:[ \t]*[:=]?[ \t]*([-+]?\d+(?:\.\d+)?)(?![\d.]*\s*[<>%]))?")
+
+
+def check_statistics(parsed: list[dict], seen_stats: dict[str, dict]) -> dict:
+    """Check each statistics_used entry against the statistics a tool really
+    returned for that event in this run. An entry is unsupported when it names
+    no statistic the tools give, or the event's statistics were never
+    retrieved (always so in the no-data control). A number written next to a
+    name ("EB05 3.2") must match the retrieved value, allowing for rounding
+    (10%, at least 0.051). Counted only: answers are never changed, so
+    frozen results stay as they are."""
+    cited = unsupported = mismatch = 0
+    fields = dict(_STAT_NAMES)
+    for a in parsed:
+        got = seen_stats.get(str(a.get("event", "")).strip().lower())
+        for entry in a.get("statistics_used") or []:
+            cited += 1
+            hits = list(_STAT_RE.finditer(str(entry).lower()))
+            if not hits or got is None:
+                unsupported += 1
+                continue
+            for m in hits:
+                if m.group(2) is None:
+                    continue
+                v = got.get(fields[m.group(1)])
+                if v is None or abs(float(m.group(2)) - v) > max(0.1 * abs(v), 0.051):
+                    mismatch += 1
+                    break
+    return {"stats_cited": cited, "stats_not_retrieved": unsupported, "stats_value_mismatch": mismatch}
+
+
+@dataclass
+class RunLimits:
+    """Emergency stop for a whole agent run, checked before each drug.
+    max_tokens caps input + output tokens spent by this invocation (0 = none);
+    max_minutes caps its wall time; creating stop_file stops the run cleanly.
+    A drug already started is finished first, so a cap can be passed by at
+    most one drug's usage. Ctrl+C still stops at once; finished drugs are kept."""
+    max_tokens: int = 0
+    max_minutes: float = 0.0
+    stop_file: Path | None = None
+
+    def reason_to_stop(self, tokens_spent: int, minutes_spent: float) -> str | None:
+        if self.stop_file is not None and Path(self.stop_file).exists():
+            return f"stop file found: {self.stop_file}"
+        if self.max_tokens and tokens_spent >= self.max_tokens:
+            return f"token budget reached: {tokens_spent} of {self.max_tokens}"
+        if self.max_minutes and minutes_spent >= self.max_minutes:
+            return f"time budget reached: {minutes_spent:.1f} of {self.max_minutes:g} minutes"
+        return None
+
+
+def tokens_spent(result: dict) -> int:
+    u = result.get("usage") or {}
+    return int(u.get("input_tokens", 0) or 0) + int(u.get("output_tokens", 0) or 0)
 
 
 # ------------------------------------------------------- local model (Ollama)
@@ -608,7 +679,7 @@ def _review_drug_ollama(drug: str, events: list[str], cutoff: str, horizon: floa
     client = client or OllamaClient(cfg.ollama_url, cfg.timeout_s)
     no_data = cfg.no_data or backend is None
     if backend is not None:
-        backend.seen_case_ids, backend.seen_pmids = set(), set()
+        backend.reset_seen()
     one_call = no_data or cfg.evidence == "prompt"
     system, user = _prompts(drug, events, cutoff, horizon, no_data, backend, cfg.evidence)
     messages: list = [{"role": "system", "content": system}, {"role": "user", "content": user}]

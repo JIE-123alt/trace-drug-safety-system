@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import time
 from pathlib import Path
 
 import duckdb
@@ -508,6 +509,9 @@ def cmd_prac_parse(args, paths):
 def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, level,
                     shortlist_score: str = "eb05"):
     from . import agent as ag
+    if not (run_dir / "results.jsonl").exists():
+        print("No drug was reviewed, so there is nothing to evaluate.")
+        return
     results = [json.loads(l) for l in (run_dir / "results.jsonl").read_text().splitlines() if l.strip()]
     a = ag.assessments_frame(results)
     report = {"runs": len(results), "errors": sum(1 for r in results if r["error"]),
@@ -515,7 +519,14 @@ def _evaluate_agent(paths, run_dir: Path, cand: pd.DataFrame, cutoff, horizon, l
               "cited_ids_not_retrieved": sum(r["cited_ids_not_retrieved"] for r in results),
               "cited_pmids": sum(r.get("cited_pmids", 0) for r in results),
               "cited_pmids_not_retrieved": sum(r.get("cited_pmids_not_retrieved", 0) for r in results),
+              # statistics_used checked against what the tools returned (runs before this check have none)
+              **({k: sum(r.get(k, 0) for r in results)
+                  for k in ("stats_cited", "stats_not_retrieved", "stats_value_mismatch")}
+                 if any("stats_cited" in r for r in results) else {}),
               "tokens": {k: sum(r["usage"][k] for r in results) for k in results[0]["usage"]} if results else {}}
+    if (run_dir / "stops.jsonl").exists():  # emergency stops: the run may cover only some drugs
+        stops = [json.loads(l) for l in (run_dir / "stops.jsonl").read_text().splitlines() if l.strip()]
+        report["emergency_stops"] = {"count": len(stops), "last": stops[-1]["reason"] if stops else None}
     local = [r for r in results if r.get("backend") == "ollama"]
     if local:  # how well a small local model kept to the protocol
         report["local_model"] = {
@@ -710,7 +721,14 @@ def cmd_agent(args, paths):
     done = set()
     if (run_dir / "results.jsonl").exists():
         done = {(r["drug"], r["mode"]) for r in map(json.loads, (run_dir / "results.jsonl").read_text().splitlines()) if r}
+    limits = ag.RunLimits(args.max_tokens, args.max_minutes,
+                          Path(args.stop_file) if args.stop_file else run_dir / "STOP")
+    if limits.stop_file.exists():
+        raise SystemExit(f"{limits.stop_file} exists from an earlier stop: delete it to run again")
+    t_start, spent, stopped = time.time(), 0, None
     for mode in modes:
+        if stopped:
+            break
         cfg = ag.AgentConfig(model=model, effort=args.effort, no_data=(mode == "no_data"), backend=args.backend,
                              ollama_url=args.ollama_url, num_ctx=args.num_ctx, think=args.think,
                              max_rounds=max_rounds, evidence=evidence, num_gpu=args.num_gpu,
@@ -718,9 +736,21 @@ def cmd_agent(args, paths):
         for d in drugs:
             if (d, mode) in done:
                 continue
+            stopped = limits.reason_to_stop(spent, (time.time() - t_start) / 60)
+            if stopped:
+                left = [(m, x) for m in modes for x in drugs if (x, m) not in done]
+                with open(run_dir / "stops.jsonl", "a") as fh:  # one line per stop, kept for the audit trail
+                    fh.write(json.dumps({"reason": stopped, "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                         "tokens_spent": spent, "minutes": round((time.time() - t_start) / 60, 2),
+                                         "not_reviewed": left}) + "\n")
+                print(f"STOPPED: {stopped}. {len(left)} drug reviews not done; rerun the same command to resume. "
+                      "Metrics below cover finished drugs only.", flush=True)
+                break
             res = ag.review_drug(d, lists[d], str(cutoff.date()), args.horizon,
                                  None if mode == "no_data" else backend, cfg, run_dir / "transcripts.jsonl")
             res["shortlist"] = lists[d]
+            spent += ag.tokens_spent(res)
+            done.add((d, mode))
             with open(run_dir / "results.jsonl", "a") as fh:
                 fh.write(json.dumps(res) + "\n")
             extra = (f" {res['usage']['seconds']:.0f}s, {res['tool_calls']} tool calls,"
@@ -886,6 +916,14 @@ def main(argv=None):
     g.add_argument("--max-drugs", type=int, default=5, help="0 for all; start small, every drug costs money")
     g.add_argument("--literature", action="store_true", help="give the agent PubMed search capped at the cutoff")
     g.add_argument("--dry-run", action="store_true")
+    g.add_argument("--max-tokens", type=int, default=0,
+                   help="emergency stop: end the run before the next drug once this run has spent this many "
+                        "input + output tokens (0 = no cap)")
+    g.add_argument("--max-minutes", type=float, default=0,
+                   help="emergency stop: end the run before the next drug after this many minutes (0 = no cap)")
+    g.add_argument("--stop-file", default=None,
+                   help="emergency stop: end the run before the next drug when this file exists "
+                        "(default: a file named STOP in the run folder)")
     dm = sub.add_parser("demo", help="one-page HTML demo of an agent run (ranked harms, cited reports, abstentions)")
     dm.add_argument("--run", default=None,
                     help="agent run folder (path, or base/run under data/processed); default: the newest run")

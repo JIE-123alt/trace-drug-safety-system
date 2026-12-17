@@ -368,7 +368,9 @@ function detailRow(item, ev, cols) {
       const chk = c.on_file === true ? el("span", {class: "badge ok", text: "on file"})
         : c.on_file === false ? el("span", {class: "badge bad", text: "not found for this drug and event"})
         : el("span", {class: "badge", text: "not checked"});
-      tb.append(el("tr", {}, el("td", {text: c.caseid}), el("td", {}, chk), el("td", {text: c.received || "–"}),
+      const idCell = el("td", {text: c.caseid.length > 24 ? c.caseid.slice(0, 24) + "…" : c.caseid});
+      if (c.caseid.length > 24) idCell.title = c.caseid;
+      tb.append(el("tr", {}, idCell, el("td", {}, chk), el("td", {text: c.received || "–"}),
         el("td", {text: c.country || "–"}), el("td", {text: c.reporter || "–"}), el("td", {text: c.sex || "–"}), el("td", {text: c.age || "–"})));
     }
     t.append(tb);

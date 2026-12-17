@@ -138,6 +138,43 @@ def case_ids_for_pair(interim_dir: Path, cutoff: str, drug_keys: pd.DataFrame,
     """, [drug_key, event]).df()
 
 
+def case_records_for_pairs(interim_dir: Path, cutoff: str, drug_keys: pd.DataFrame,
+                           pairs: pd.DataFrame, roles: tuple[str, ...] = ("PS", "SS"),
+                           per_pair: int = 50, con: duckdb.DuckDBPyConnection | None = None) -> pd.DataFrame:
+    """case_ids_for_pair for many (drug_key, event) pairs in ONE pass over the
+    reports, so the demo can show the source reports behind every pair of a
+    run without one full scan per pair. Same rows and order as
+    case_ids_for_pair (earliest first, at most per_pair per pair), plus the
+    drug_key and event columns."""
+    con = con or duckdb.connect()
+    con.register("drug_keys", drug_keys[["drugname", "prod_ai", "drug_key"]])
+    want = pairs[["drug_key", "event"]].drop_duplicates().copy()
+    want["event"] = want["event"].str.strip().str.lower()
+    con.register("want", want)
+    roles_sql = ", ".join(f"'{r}'" for r in roles)
+    drug_glob = (interim_dir / "drug" / "*.parquet").as_posix()
+    reac_glob = (interim_dir / "reac" / "*.parquet").as_posix()
+    return con.execute(f"""
+        WITH cases AS ({latest_versions_sql(interim_dir, cutoff)}),
+        hits AS (
+            SELECT DISTINCT k.drug_key, lower(trim(r.pt)) AS event, c.primaryid, c.caseid, c.init_fda_dt,
+                   c.reporter_country, c.occp_cod, c.sex, c.age, c.age_cod
+            FROM cases c
+            JOIN read_parquet('{drug_glob}') d USING (primaryid)
+            JOIN drug_keys k ON k.drugname IS NOT DISTINCT FROM d.drugname
+                            AND k.prod_ai IS NOT DISTINCT FROM d.prod_ai
+            JOIN read_parquet('{reac_glob}') r USING (primaryid)
+            JOIN want w ON w.drug_key = k.drug_key AND w.event = lower(trim(r.pt))
+            WHERE upper(d.role_cod) IN ({roles_sql})
+        )
+        SELECT * EXCLUDE (n) FROM (
+            SELECT *, row_number() OVER (PARTITION BY drug_key, event ORDER BY init_fda_dt, primaryid) AS n
+            FROM hits)
+        WHERE n <= {int(per_pair)}
+        ORDER BY drug_key, event, init_fda_dt, primaryid
+    """).df()
+
+
 def report_counts_panel(interim_dir: Path, cutoffs: list[str], drug_keys: pd.DataFrame,
                         event_map: pd.DataFrame | None = None,
                         roles: tuple[str, ...] = ("PS", "SS"),

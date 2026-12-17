@@ -24,10 +24,11 @@ TRACE output is a ranked list of hypotheses for human review. It is not clinical
 | Rolling cutoffs: baselines at every quarter end, first-flag dates, lead time before the label date (RQ1) | `trace_pv/rolling.py` | Tested |
 | PubMed literature tool for the agent, limited to articles indexed by the cutoff, cached on disk | `trace_pv/literature.py` | Tested with a fake PubMed |
 | Time-split evaluation: recall and precision at matched workload, AUROC, calibration (ECE, Brier, reliability), risk-coverage, abstention effect, lead time | `trace_pv/evaluate.py` | Tested |
+| One-page viva demo of an agent run: ranked harms, cited reports checked against the reports on file, abstentions, later outcome behind a switch | `trace_pv/demo.py` | Tested; built from the 30-drug local-model run |
 | The agent and its no-data control | `trace_pv/agent.py` | Tested with a scripted fake model; not yet run against the real API |
 | The same agent on a free local model through Ollama (`--backend ollama`) | `trace_pv/agent.py` | Tested with a scripted fake server and a real local HTTP server |
 
-Run `python -m pytest` to check everything (118 tests, no data, API key or local model needed).
+Run `python -m pytest` to check everything (122 tests, no data, API key or local model needed).
 
 ## How the evaluation works
 
@@ -151,6 +152,19 @@ python -m trace_pv.cli prac-parse path/to/prac-recommendations.pdf
 ```
 
 Each run writes `metrics.csv`, `audit.json` (what was dropped and why) and, for the agent, `report.json` (tokens, refusals, invented citations), reliability tables and full transcripts, under `data/processed/`.
+
+## Viva demo
+
+`demo` turns a finished agent run into one HTML page (`demo.html`, saved in the run folder) that opens in any browser, offline, with nothing extra to install:
+
+```shell
+python -m trace_pv.cli demo --open                       # the newest agent run
+python -m trace_pv.cli demo --run learned_validation_2018-12-31_2020-12-31_pt_h2/agent_..._sample30-20pos-seed7 --open
+```
+
+Pick a drug to see TRACE's candidate harms ranked by its confidence, the harms it abstained on (with its reason), and, per harm, the statistics it was shown, its rationale and the source reports it cited. Each cited case id is checked against the reports on file (the drug and the event on the report, received by the cutoff), so an invented citation shows as "not found". Switch to the no-data control to show what the model says from memory alone. "Show what happened next" reveals which harms the EU later added to the label, so the list can first be read as a reviewer saw it on the cutoff date. The side panel repeats the run's own numbers, including the weak ones. Add `#drug=CEMIPLIMAB` to the page address to open on one drug.
+
+The page is built only from files the run already wrote; nothing is re-scored and no model is called. Looking up the cited reports takes one pass over the report tables (a few minutes); `--no-cases` skips it and lists the citations unchecked.
 
 ## Cost control
 

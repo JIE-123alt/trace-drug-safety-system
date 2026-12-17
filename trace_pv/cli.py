@@ -721,6 +721,50 @@ def cmd_agent(args, paths):
     _evaluate_agent(paths, run_dir, cand, cutoff, args.horizon, args.level, args.shortlist_score)
 
 
+def cmd_demo(args, paths):
+    """Build demo.html for one agent run: ranked harms per drug, cited reports
+    checked against the reports on file, abstentions, and the run's numbers."""
+    from . import demo
+    if args.run:
+        run_dir = Path(args.run)
+        if not run_dir.is_absolute() and not run_dir.exists():
+            run_dir = paths.processed / args.run
+    else:
+        runs = sorted(paths.processed.glob("*/agent_*/results.jsonl"), key=lambda p: p.stat().st_mtime)
+        if not runs:
+            raise SystemExit("No agent run found under data/processed: run the agent command first")
+        run_dir = runs[-1].parent
+    if not (run_dir / "results.jsonl").exists():
+        raise SystemExit(f"{run_dir} has no results.jsonl")
+    base = run_dir.parent
+    print(f"Run: {base.name}/{run_dir.name}")
+    drugs = sorted({r["drug"] for r in demo.load_results(run_dir)})
+    scored = pd.read_parquet(base / "scored_candidates.parquet", filters=[("drug_key", "in", drugs)])
+    meta = demo.run_meta(run_dir)
+    cutoff = pd.Timestamp(meta.get("cutoff") or args.cutoff)
+    records = None
+    if not args.no_cases:
+        if (paths.interim / "reac").exists() and (base / "drug_keys.parquet").exists():
+            from .counts import case_records_for_pairs
+            results = demo.load_results(run_dir)
+            pairs = pd.DataFrame([(r["drug"], e) for r in results for e in (r.get("shortlist") or
+                                  [a["event"] for a in r.get("assessments") or []])], columns=["drug_key", "event"])
+            print(f"Looking up the source reports for {len(pairs.drop_duplicates())} pairs (one pass over the reports)...")
+            records = case_records_for_pairs(paths.interim, cutoff.strftime("%Y%m%d"),
+                                             pd.read_parquet(base / "drug_keys.parquet"), pairs)
+        else:
+            print("Report tables or drug_keys.parquet not found: cited case ids will be shown unchecked")
+    label = None
+    if (paths.reference / "eu_pairs.parquet").exists():
+        ref, _ = _load_reference(paths, args.level)
+        label = ref[(ref["date_added"] <= cutoff) & ref["drug_key"].isin(drugs)][["drug_key", "event"]]
+    out = demo.write_demo(run_dir, demo.build_demo_data(run_dir, scored, records, label))
+    print(f"Wrote {out}")
+    if args.open:
+        import webbrowser
+        webbrowser.open(out.resolve().as_uri())
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="trace_pv")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -833,13 +877,20 @@ def main(argv=None):
     g.add_argument("--max-drugs", type=int, default=5, help="0 for all; start small, every drug costs money")
     g.add_argument("--literature", action="store_true", help="give the agent PubMed search capped at the cutoff")
     g.add_argument("--dry-run", action="store_true")
+    dm = sub.add_parser("demo", help="one-page HTML demo of an agent run (ranked harms, cited reports, abstentions)")
+    dm.add_argument("--run", default=None,
+                    help="agent run folder (path, or base/run under data/processed); default: the newest run")
+    dm.add_argument("--level", default="pt", choices=events.LEVELS)
+    dm.add_argument("--cutoff", default=None, help="only if the base folder has no audit.json")
+    dm.add_argument("--no-cases", action="store_true", help="skip the source-report lookup (faster; citations unchecked)")
+    dm.add_argument("--open", action="store_true", help="open the page in the default browser when done")
     args = p.parse_args(argv)
     paths = default_paths().ensure()
     {"download": cmd_download, "ingest": cmd_ingest, "reference": cmd_reference,
      "baselines": cmd_baselines, "rolling": cmd_rolling, "madrac": cmd_madrac, "postcutoff": cmd_postcutoff,
      "prac-parse": cmd_prac_parse, "known-effects": cmd_known_effects,
      "coverage": cmd_coverage, "anatomy": cmd_anatomy, "learned": cmd_learned, "atc": cmd_atc,
-     "agent": cmd_agent}[args.cmd](args, paths)
+     "agent": cmd_agent, "demo": cmd_demo}[args.cmd](args, paths)
 
 
 if __name__ == "__main__":

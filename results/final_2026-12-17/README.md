@@ -74,6 +74,10 @@ the evidence given.
 | qwen3:4b, with evidence | 0.508 (0.380-0.641) | 0.053 |
 | EB05 | 0.413 (0.334-0.495) | 0.041 |
 
+Sensitivity (same pairs file): excluding the 81 new-kind lane events (none labelled), AUROC learned 0.684,
+no evidence 0.578, with evidence 0.492, EB05 0.481. Reweighted to the whole split by sampling stratum (98/20 and
+482/10 per drug; base rate 1.3%): learned 0.800, no evidence 0.635, with evidence 0.496, EB05 0.440.
+
 Learned minus agent with evidence: +0.22 (0.07 to 0.38). Learned minus agent with no evidence: +0.11
 (-0.02 to 0.26). No-evidence minus with-evidence: +0.11 (-0.04 to 0.27).
 Agent with evidence: ECE 0.33, Brier 0.24 (466 answered pairs); abstained on 20% of harms and 21% of

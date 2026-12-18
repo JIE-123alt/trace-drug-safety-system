@@ -42,6 +42,16 @@ Run `python -m pytest` to check everything (123 tests, no data, API key or local
 4. Pairs already on the label at T, pairs on the label at approval, and drugs first authorised after T are removed. Everything else with a report is "unconfirmed", not "false".
 5. The agent re-ranks a shortlist per drug (top 20 by EB05). The fair comparison at matched workload is three arms: EB05 alone, the agent with no data (RQ3), the full agent.
 
+### Guardrails
+
+* **Input:** every tool reads only data up to the cutoff (PubMed dates are checked twice); tool inputs follow strict schemas; the drug is fixed by the code; non-reactions and indication terms can be filtered off the shortlist before the model sees it.
+* **Output:** the answer format is enforced; every cited case id and PubMed id must have been returned by a tool in that run (`cited_ids_not_retrieved`); every statistic named in `statistics_used` must have been retrieved for that event, and any value quoted with it must match (`stats_not_retrieved`, `stats_value_mismatch`). These checks count; they never change an answer.
+* **Corrective action:** unparseable or cut-off answers are re-asked (format enforced, missing events only); each repair is counted in `report.json`.
+* **Human in the loop:** TRACE ranks hypotheses for a safety reviewer, abstains with a reason, never claims causality, and takes no action; the demo page shows each cited report checked against the files.
+* **Emergency stop:** tool-round and reply-length caps per drug; `--max-tokens`, `--max-minutes` and a STOP file for the whole run (checked before each drug).
+
+The statistics check and the run-level stop were added after the results were frozen (results-v1.0). They change no answer and no metric; older runs simply have no `stats_*` counts.
+
 ### The memory-proof test (RQ3)
 
 Every EU label change is dated before the model's training cutoff (June 2026), so the model may simply remember it. The `postcutoff` command adds a second test set it cannot have read about: harms that EMA's safety committee (PRAC) recommended adding to product labels at meetings from June 2026 onward.
@@ -94,6 +104,9 @@ python -m trace_pv.cli agent --backend ollama --cutoff 2020-12-31 --horizon 2 --
 #    on a laptop, add --batch-size 5 --num-gpu 0 (short calls, processor only)
 #    a fairer sample than the first drugs alphabetically: --sample 30 --sample-positive 20 --seed 7
 #    (20 drugs whose shortlist holds a later-labelled harm, 10 without; sample.json records the strata)
+#    emergency stop for any agent run: --max-tokens N and/or --max-minutes M end the run before
+#    the next drug; so does creating a file named STOP in the run folder (or --stop-file PATH).
+#    Finished drugs are kept, stops.jsonl records why, and rerunning the same command resumes.
 
 # 7. Memory-proof test (RQ3); needs reports up to the newest published quarter before the cutoff
 python -m trace_pv.cli download --start 2023Q1 --end 2026Q1
